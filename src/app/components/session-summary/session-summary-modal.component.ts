@@ -11,7 +11,10 @@ import {
 } from '@angular/core';
 import { SessionSummaryData, SummaryVisualMode } from '../../models/session.model';
 import { TapestryProject } from '../../models/tapestry.model';
-import { SessionCardRendererService } from '../../services/session-card-renderer.service';
+import {
+  PreviewCamera,
+  SessionCardRendererService,
+} from '../../services/session-card-renderer.service';
 import { formatDuration, formatEta } from '../../services/session-summary.service';
 import { ModalShellComponent } from '../shared/modal-shell.component';
 
@@ -88,8 +91,58 @@ import { ModalShellComponent } from '../shared/modal-shell.component';
         </div>
       </div>
 
-      <div class="preview-box">
+      <div
+        class="preview-box"
+        [class.interactive]="visualMode() === 'strip'"
+        (pointerdown)="onPreviewPointerDown($event)"
+        (pointermove)="onPreviewPointerMove($event)"
+        (pointerup)="onPreviewPointerUp($event)"
+        (pointercancel)="onPreviewPointerUp($event)"
+        (wheel)="onPreviewWheel($event)"
+        (dblclick)="resetCamera()"
+      >
         <canvas #previewCanvas class="preview-canvas"></canvas>
+
+        @if (visualMode() === 'strip') {
+          <div class="zoom-controls" (pointerdown)="$event.stopPropagation()">
+            <button
+              type="button"
+              class="zoom-btn"
+              (click)="zoomBy(1.4)"
+              title="Zoom in"
+              aria-label="Zoom in"
+            >
+              <svg class="zoom-icon" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6">
+                <path d="M7 3v8M3 7h8" stroke-linecap="round" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              class="zoom-btn"
+              (click)="zoomBy(0.7)"
+              [disabled]="camera().zoom <= 1.01"
+              title="Zoom out"
+              aria-label="Zoom out"
+            >
+              <svg class="zoom-icon" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6">
+                <path d="M3 7h8" stroke-linecap="round" />
+              </svg>
+            </button>
+            @if (camera().zoom > 1.01 || camera().panCol !== 0 || camera().panRow !== 0) {
+              <button
+                type="button"
+                class="zoom-btn"
+                (click)="resetCamera()"
+                title="Reset zoom"
+                aria-label="Reset zoom"
+              >
+                <svg class="zoom-icon" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5">
+                  <path d="M2.8 7a4.2 4.2 0 1 0 1.2-3M2.8 3.2V5.6h2.4" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+              </button>
+            }
+          </div>
+        }
       </div>
 
       <div class="stats-grid" [class.three-col]="summary().durationMs < 1000">
@@ -268,13 +321,63 @@ import { ModalShellComponent } from '../shared/modal-shell.component';
     }
 
     .preview-box {
+      position: relative;
       background: #09090b;
       border: 1px solid #27272a;
       border-radius: 10px;
-      padding: 10px;
+      padding: 8px;
       display: flex;
       align-items: center;
       justify-content: center;
+      overflow: hidden;
+    }
+
+    .preview-box.interactive {
+      touch-action: none;
+      cursor: grab;
+      user-select: none;
+    }
+
+    .preview-box.interactive:active {
+      cursor: grabbing;
+    }
+
+    .zoom-controls {
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      display: flex;
+      gap: 4px;
+      z-index: 4;
+    }
+
+    .zoom-btn {
+      width: 26px;
+      height: 26px;
+      border-radius: 6px;
+      background: rgba(20, 20, 22, 0.85);
+      border: 1px solid #3f3f46;
+      color: #e4e4e7;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      padding: 0;
+    }
+
+    .zoom-btn:hover:not(:disabled) {
+      background: #27272a;
+    }
+
+    .zoom-btn:disabled {
+      opacity: 0.35;
+      cursor: default;
+    }
+
+    .zoom-icon {
+      width: 13px;
+      height: 13px;
+      display: block;
     }
 
     .preview-canvas {
@@ -478,10 +581,15 @@ export class SessionSummaryModalComponent {
   readonly closed = output<void>();
 
   readonly visualMode = signal<SummaryVisualMode>('strip');
+  readonly camera = signal<PreviewCamera>({ zoom: 1, panCol: 0, panRow: 0 });
   readonly copyingImage = signal(false);
   readonly imageFeedback = signal<string | null>(null);
 
   private readonly previewCanvas = viewChild<ElementRef<HTMLCanvasElement>>('previewCanvas');
+  private lastCellSize = 2;
+  private activePointers = new Map<number, { x: number; y: number }>();
+  private lastPinchDist: number | null = null;
+  private lastDragPt: { x: number; y: number } | null = null;
 
   constructor() {
     effect(() => {
@@ -489,9 +597,92 @@ export class SessionSummaryModalComponent {
       const proj = this.project();
       const sum = this.summary();
       const mode = this.visualMode();
+      const cam = this.camera();
       if (!canvasEl) return;
-      this.drawPreview(canvasEl, proj, sum, mode);
+      this.drawPreview(canvasEl, proj, sum, mode, cam);
     });
+  }
+
+  zoomBy(factor: number): void {
+    this.camera.update((c) => {
+      const nextZoom = Math.max(1, Math.min(12, c.zoom * factor));
+      return nextZoom <= 1.01
+        ? { zoom: 1, panCol: 0, panRow: 0 }
+        : { ...c, zoom: nextZoom };
+    });
+  }
+
+  resetCamera(): void {
+    this.camera.set({ zoom: 1, panCol: 0, panRow: 0 });
+  }
+
+  onPreviewWheel(event: WheelEvent): void {
+    if (this.visualMode() !== 'strip') return;
+    event.preventDefault();
+    const factor = event.deltaY < 0 ? 1.18 : 0.85;
+    this.zoomBy(factor);
+  }
+
+  onPreviewPointerDown(event: PointerEvent): void {
+    if (this.visualMode() !== 'strip') return;
+    (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+    this.activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (this.activePointers.size === 1) {
+      this.lastDragPt = { x: event.clientX, y: event.clientY };
+      this.lastPinchDist = null;
+    } else if (this.activePointers.size === 2) {
+      this.lastDragPt = null;
+      this.lastPinchDist = this.getPinchDistance();
+    }
+  }
+
+  onPreviewPointerMove(event: PointerEvent): void {
+    if (this.visualMode() !== 'strip' || !this.activePointers.has(event.pointerId)) return;
+    this.activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+
+    if (this.activePointers.size === 1 && this.lastDragPt) {
+      const dx = event.clientX - this.lastDragPt.x;
+      const dy = event.clientY - this.lastDragPt.y;
+      this.lastDragPt = { x: event.clientX, y: event.clientY };
+
+      const canvasEl = this.previewCanvas()?.nativeElement;
+      const rect = canvasEl?.getBoundingClientRect();
+      const cssToLogical = rect && rect.width > 0 ? 520 / rect.width : 1;
+      const pxPerStitch = Math.max(0.5, this.lastCellSize);
+      const dCol = -(dx * cssToLogical) / pxPerStitch;
+      const dRow = -(dy * cssToLogical) / pxPerStitch;
+
+      this.camera.update((c) => ({
+        ...c,
+        panCol: c.panCol + dCol,
+        panRow: c.panRow + dRow,
+      }));
+    } else if (this.activePointers.size === 2) {
+      const dist = this.getPinchDistance();
+      if (this.lastPinchDist && this.lastPinchDist > 0 && dist > 0) {
+        this.zoomBy(dist / this.lastPinchDist);
+      }
+      this.lastPinchDist = dist;
+    }
+  }
+
+  onPreviewPointerUp(event: PointerEvent): void {
+    this.activePointers.delete(event.pointerId);
+    if (this.activePointers.size < 2) {
+      this.lastPinchDist = null;
+    }
+    if (this.activePointers.size === 1) {
+      const remaining = [...this.activePointers.values()][0];
+      this.lastDragPt = remaining ?? null;
+    } else {
+      this.lastDragPt = null;
+    }
+  }
+
+  private getPinchDistance(): number {
+    const pts = [...this.activePointers.values()];
+    if (pts.length < 2) return 0;
+    return Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
   }
 
   formatDur(ms: number): string {
@@ -510,6 +701,7 @@ export class SessionSummaryModalComponent {
         this.project(),
         this.summary(),
         this.visualMode(),
+        this.camera(),
       );
       this.imageFeedback.set(outcome === 'copied' ? 'Copied PNG!' : 'Saved PNG!');
       setTimeout(() => this.imageFeedback.set(null), 2200);
@@ -522,7 +714,12 @@ export class SessionSummaryModalComponent {
   }
 
   async onDownloadPng(): Promise<void> {
-    await this.renderer.downloadCardImage(this.project(), this.summary(), this.visualMode());
+    await this.renderer.downloadCardImage(
+      this.project(),
+      this.summary(),
+      this.visualMode(),
+      this.camera(),
+    );
   }
 
   private drawPreview(
@@ -530,10 +727,11 @@ export class SessionSummaryModalComponent {
     project: TapestryProject,
     summary: SessionSummaryData,
     mode: SummaryVisualMode,
+    camera: PreviewCamera,
   ): void {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const w = 520;
-    const h = mode === 'strip' ? 190 : 230;
+    const h = mode === 'strip' ? 196 : 230;
     canvas.width = Math.round(w * dpr);
     canvas.height = Math.round(h * dpr);
     const ctx = canvas.getContext('2d');
@@ -544,9 +742,18 @@ export class SessionSummaryModalComponent {
     ctx.fillRect(0, 0, w, h);
 
     if (mode === 'strip') {
-      this.renderer.drawStripWithMinimap(ctx, project, summary, 4, 4, w - 8, h - 8);
+      this.lastCellSize = this.renderer.drawStripWithMinimap(
+        ctx,
+        project,
+        summary,
+        2,
+        2,
+        w - 4,
+        h - 4,
+        camera,
+      );
     } else {
-      this.renderer.drawFullTapestryHighlight(ctx, project, summary, 4, 4, w - 8, h - 8);
+      this.renderer.drawFullTapestryHighlight(ctx, project, summary, 2, 2, w - 4, h - 4);
     }
   }
 }
