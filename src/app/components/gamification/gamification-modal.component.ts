@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input, output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { DailyGoalType } from '../../models/gamification.model';
 import { TapestryProject } from '../../models/tapestry.model';
@@ -11,259 +11,366 @@ import { ModalShellComponent } from '../shared/modal-shell.component';
   imports: [FormsModule, ModalShellComponent],
   template: `
     <app-modal-shell
-      title="Progress & Quests"
-      [subtitle]="gamification.config().enabled ? 'Gamification active' : 'Zen mode (gamification off)'"
-      maxWidth="440px"
+      [title]="gamification.config().enabled ? 'Lv. ' + level().level : 'Gamification'"
+      maxWidth="400px"
       [zIndex]="60"
       (closed)="closed.emit()"
     >
-      <div class="toggles-row">
-        <label class="toggle-item">
-          <span>Gamification</span>
-          <input
-            type="checkbox"
-            [checked]="gamification.config().enabled"
-            (change)="onToggleEnabled($event)"
-          />
-        </label>
+      <!-- Header Icon Toggles -->
+      @if (gamification.config().enabled) {
+        <button
+          type="button"
+          modalActions
+          class="hdr-icon-btn"
+          [class.active]="gamification.config().soundEnabled"
+          (click)="gamification.setSoundEnabled(!gamification.config().soundEnabled)"
+          [title]="gamification.config().soundEnabled ? 'Sound on' : 'Sound off'"
+          aria-label="Toggle sound"
+        >
+          <svg class="hdr-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+            <path d="M2.5 6.2h2.4L8.2 3.5v9L4.9 9.8H2.5V6.2Z" stroke-linejoin="round" />
+            @if (gamification.config().soundEnabled) {
+              <path d="M10.5 5.8a3.2 3.2 0 0 1 0 4.4M12.3 4a5.6 5.6 0 0 1 0 8" stroke-linecap="round" />
+            } @else {
+              <path d="M10.5 6l3.5 4M14 6l-3.5 4" stroke-linecap="round" />
+            }
+          </svg>
+        </button>
+      }
 
-        @if (gamification.config().enabled) {
-          <label class="toggle-item">
-            <span>Sound chimes</span>
-            <input
-              type="checkbox"
-              [checked]="gamification.config().soundEnabled"
-              (change)="onToggleSound($event)"
-            />
-          </label>
-        }
-      </div>
+      <button
+        type="button"
+        modalActions
+        class="switch-btn"
+        role="switch"
+        [attr.aria-checked]="gamification.config().enabled"
+        [class.on]="gamification.config().enabled"
+        (click)="gamification.setEnabled(!gamification.config().enabled)"
+        [title]="gamification.config().enabled ? 'Turn off gamification' : 'Turn on gamification'"
+        aria-label="Toggle gamification"
+      >
+        <span class="switch-thumb"></span>
+      </button>
 
       @if (gamification.config().enabled) {
-        <div class="section-box">
-          <div class="level-head">
-            <span class="level-title">Lv. {{ level().level }} · {{ level().title }}</span>
-            <span class="mono-dim">
-              {{ level().currentLevelXp.toLocaleString() }} /
-              {{ level().nextLevelXp.toLocaleString() }} XP
+        <!-- XP Bar & Multipliers -->
+        <div class="block">
+          <div class="xp-head">
+            <span class="mono-main">
+              {{ level().currentLevelXp.toLocaleString() }}
+              <span class="mono-dim">/ {{ level().nextLevelXp.toLocaleString() }} XP</span>
+            </span>
+            <span class="mult-total" [class.boosted]="mult().totalMult > 1">
+              {{ mult().totalMult }}×
             </span>
           </div>
-          <div class="bar-track">
-            <div class="bar-fill" [style.width.%]="level().progressPct"></div>
+
+          <div class="xp-track">
+            <div class="xp-fill" [style.width.%]="level().progressPct"></div>
           </div>
-          <div class="mult-strip">
-            <span class="mult-chip" [class.active]="mult().streakMult > 1">
+
+          <div class="mult-row">
+            <span class="mult-item" [class.active]="mult().streakMult > 1">
               Streak {{ mult().streakMult.toFixed(1) }}×
             </span>
-            <span class="mult-chip" [class.active]="mult().comboMult > 1">
-              Row Combo {{ mult().comboMult.toFixed(2).replace(/\.00$/, '') }}×
+            <span class="sep">·</span>
+            <span class="mult-item" [class.active]="mult().comboMult > 1">
+              Rows {{ mult().comboMult.toFixed(2).replace(/\.00$/, '') }}×
             </span>
-            <span class="mult-chip" [class.boss]="mult().isBossRow">
-              {{ mult().isBossRow ? 'Boss Row 1.5×' : 'Normal Row 1×' }}
+            <span class="sep">·</span>
+            <span class="mult-item" [class.boss]="mult().isBossRow">
+              {{ mult().isBossRow ? 'Dense 1.5×' : 'Normal 1×' }}
             </span>
-            <span class="mult-total">= {{ mult().totalMult }}×</span>
           </div>
         </div>
 
-        <div class="section-box goal-box">
-          <div class="goal-left">
-            <svg class="goal-ring" viewBox="0 0 48 48">
-              <circle class="ring-bg" cx="24" cy="24" r="19" />
-              <circle
-                class="ring-fg"
-                cx="24"
-                cy="24"
-                r="19"
-                [attr.stroke-dasharray]="ringCirc"
-                [attr.stroke-dashoffset]="ringOffset()"
-              />
-            </svg>
-            <div class="goal-text">
-              <div class="goal-title">
-                Daily Goal
-                @if (goal().completed) {
-                  <span class="done-tag">Done</span>
-                }
-              </div>
-              <div class="goal-sub">
-                {{ goal().current.toLocaleString() }} / {{ goal().target.toLocaleString() }}
-                {{ goal().unit }}
+        <!-- Daily Goal -->
+        <div class="block goal-block">
+          <div class="goal-row">
+            <div class="goal-left">
+              <svg class="goal-ring" viewBox="0 0 40 40">
+                <circle class="ring-bg" cx="20" cy="20" r="16" />
+                <circle
+                  class="ring-fg"
+                  cx="20"
+                  cy="20"
+                  r="16"
+                  [attr.stroke-dasharray]="ringCirc"
+                  [attr.stroke-dashoffset]="ringOffset()"
+                />
+              </svg>
+              <div class="goal-info">
+                <div class="goal-title">
+                  <span>Daily Goal</span>
+                  @if (goal().completed) {
+                    <svg class="check-icon" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2">
+                      <path d="M3 7.3l2.6 2.6L11 4.5" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                  }
+                </div>
+                <div class="mono-dim">
+                  {{ goal().current.toLocaleString() }} / {{ goal().target.toLocaleString() }}
+                  {{ goal().unit }}
+                </div>
               </div>
             </div>
+
+            <button
+              type="button"
+              class="hdr-icon-btn"
+              [class.active]="editingGoal()"
+              (click)="editingGoal.set(!editingGoal())"
+              title="Edit daily goal"
+              aria-label="Edit daily goal"
+            >
+              <svg class="hdr-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+                <path d="M11.2 2.8l2 2-7.4 7.4-2.5.5.5-2.5 7.4-7.4Z" stroke-linejoin="round" />
+              </svg>
+            </button>
           </div>
 
-          <div class="goal-controls">
-            <select
-              class="mini-select"
-              [ngModel]="gamification.config().dailyGoalType"
-              (ngModelChange)="onGoalTypeChange($event)"
-              aria-label="Daily goal unit"
-            >
-              <option value="stitches">Stitches</option>
-              <option value="rows">Rows</option>
-            </select>
-            <input
-              type="number"
-              class="mini-input"
-              min="0"
-              max="10000"
-              [ngModel]="gamification.config().dailyGoalTarget"
-              (ngModelChange)="onGoalTargetChange($event)"
-              placeholder="Auto"
-              title="0 = auto-scaled to pattern width"
-              aria-label="Daily goal target (0 for auto)"
-            />
-          </div>
+          @if (editingGoal()) {
+            <div class="goal-editor">
+              <div class="segmented">
+                <button
+                  type="button"
+                  class="seg-btn"
+                  [class.active]="gamification.config().dailyGoalType === 'stitches'"
+                  (click)="onGoalTypeChange('stitches')"
+                >
+                  Stitches
+                </button>
+                <button
+                  type="button"
+                  class="seg-btn"
+                  [class.active]="gamification.config().dailyGoalType === 'rows'"
+                  (click)="onGoalTypeChange('rows')"
+                >
+                  Rows
+                </button>
+              </div>
+
+              <div class="preset-row">
+                @for (p of goalPresets(); track p) {
+                  <button
+                    type="button"
+                    class="chip"
+                    [class.active]="gamification.config().dailyGoalTarget === p"
+                    (click)="onGoalTargetChange(p)"
+                  >
+                    {{ p === 0 ? 'Auto' : p }}
+                  </button>
+                }
+                <input
+                  type="number"
+                  class="custom-input"
+                  min="0"
+                  max="10000"
+                  [ngModel]="gamification.config().dailyGoalTarget || null"
+                  (ngModelChange)="onGoalTargetChange($event)"
+                  placeholder="Custom"
+                  aria-label="Custom daily goal"
+                />
+              </div>
+            </div>
+          }
         </div>
 
-        <div class="quests-section">
-          <div class="section-label">Daily Quests</div>
-          <div class="quest-list">
-            @for (q of quests(); track q.id) {
-              <div class="quest-row" [class.done]="q.completed">
+        <!-- Daily Quests (Unified Hairline List) -->
+        <div class="quest-list">
+          @for (q of quests(); track q.id) {
+            <div class="quest-item" [class.done]="q.completed">
+              <svg class="quest-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+                @switch (q.kind) {
+                  @case ('stitches') {
+                    <rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1" />
+                    <rect x="9" y="2.5" width="4.5" height="4.5" rx="1" />
+                    <rect x="2.5" y="9" width="4.5" height="4.5" rx="1" />
+                    <rect x="9" y="9" width="4.5" height="4.5" rx="1" />
+                  }
+                  @case ('rows') {
+                    <path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11" stroke-linecap="round" />
+                  }
+                  @default {
+                    <path d="M3 5.5h8.5M9.5 3.5l2 2-2 2M13 10.5H4.5M6.5 8.5l-2 2 2 2" stroke-linecap="round" stroke-linejoin="round" />
+                  }
+                }
+              </svg>
+
+              <div class="quest-mid">
                 <div class="quest-top">
                   <span class="quest-title">{{ q.title }}</span>
-                  <span class="quest-reward">
-                    {{ q.completed ? '✓' : '+' + q.rewardXp + ' XP' }}
-                  </span>
-                </div>
-                <div class="quest-bottom">
-                  <div class="bar-track thin">
-                    <div
-                      class="bar-fill"
-                      [style.width.%]="q.target > 0 ? (q.current / q.target) * 100 : 0"
-                    ></div>
-                  </div>
                   <span class="mono-dim">{{ q.current }}/{{ q.target }}</span>
                 </div>
+                <div class="quest-track">
+                  <div
+                    class="quest-fill"
+                    [style.width.%]="q.target > 0 ? (q.current / q.target) * 100 : 0"
+                  ></div>
+                </div>
               </div>
-            }
-          </div>
+
+              <div class="quest-right">
+                @if (q.completed) {
+                  <svg class="check-icon" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M3 7.3l2.6 2.6L11 4.5" stroke-linecap="round" stroke-linejoin="round" />
+                  </svg>
+                } @else {
+                  <span class="quest-xp">+{{ q.rewardXp }}</span>
+                }
+              </div>
+            </div>
+          }
         </div>
       } @else {
         <div class="zen-note">
-          XP popups, multipliers, Boss Row tags, and daily quests are hidden. Turn Gamification
-          back on anytime—your total XP is preserved.
+          XP, multipliers, and quests are hidden. Toggle the switch above to re-enable.
         </div>
       }
     </app-modal-shell>
   `,
   styles: `
-    .toggles-row {
-      display: flex;
-      align-items: center;
-      gap: 14px;
-      flex-wrap: wrap;
-    }
-
-    .toggle-item {
+    .hdr-icon-btn {
+      width: 28px;
+      height: 28px;
+      border-radius: 7px;
+      background: #18181b;
+      border: 1px solid #27272a;
+      color: #71717a;
       display: inline-flex;
       align-items: center;
-      gap: 8px;
-      font-size: 0.82rem;
+      justify-content: center;
+      cursor: pointer;
+      padding: 0;
+    }
+
+    .hdr-icon-btn:hover {
+      background: #27272a;
       color: #e4e4e7;
-      cursor: pointer;
-      background: #18181b;
-      border: 1px solid #27272a;
-      border-radius: 8px;
-      padding: 6px 10px;
     }
 
-    .toggle-item input {
-      accent-color: #4ade80;
-      cursor: pointer;
+    .hdr-icon-btn.active {
+      color: #4ade80;
+      border-color: rgba(74, 222, 128, 0.35);
     }
 
-    .section-box {
-      background: #18181b;
-      border: 1px solid #27272a;
-      border-radius: 10px;
-      padding: 12px;
+    .hdr-icon {
+      width: 14px;
+      height: 14px;
+      display: block;
+    }
+
+    .switch-btn {
+      width: 34px;
+      height: 20px;
+      border-radius: 999px;
+      background: #27272a;
+      border: 1px solid #3f3f46;
+      padding: 2px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+
+    .switch-btn.on {
+      background: rgba(74, 222, 128, 0.25);
+      border-color: rgba(74, 222, 128, 0.5);
+    }
+
+    .switch-thumb {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #a1a1aa;
+      transition: transform 0.15s ease, background 0.15s ease;
+    }
+
+    .switch-btn.on .switch-thumb {
+      transform: translateX(14px);
+      background: #4ade80;
+    }
+
+    .block {
       display: flex;
       flex-direction: column;
       gap: 8px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid #222226;
     }
 
-    .level-head {
+    .xp-head {
       display: flex;
       justify-content: space-between;
       align-items: baseline;
-      gap: 8px;
     }
 
-    .level-title {
-      font-size: 0.9rem;
+    .mono-main {
+      font-size: 0.84rem;
       font-weight: 600;
       color: #f4f4f5;
-    }
-
-    .mono-dim {
-      font-size: 0.72rem;
-      color: #a1a1aa;
       font-family: ui-monospace, monospace;
     }
 
-    .bar-track {
-      height: 7px;
+    .mono-dim {
+      font-size: 0.74rem;
+      color: #71717a;
+      font-family: ui-monospace, monospace;
+      font-weight: 500;
+    }
+
+    .mult-total {
+      font-size: 0.82rem;
+      font-weight: 700;
+      font-family: ui-monospace, monospace;
+      color: #a1a1aa;
+    }
+
+    .mult-total.boosted {
+      color: #4ade80;
+    }
+
+    .xp-track {
+      width: 100%;
+      height: 6px;
       background: #27272a;
       border-radius: 999px;
       overflow: hidden;
-      flex: 1;
     }
 
-    .bar-track.thin {
-      height: 5px;
-    }
-
-    .bar-fill {
+    .xp-fill {
       height: 100%;
       background: #4ade80;
       border-radius: 999px;
       transition: width 0.25s ease;
     }
 
-    .mult-strip {
+    .mult-row {
       display: flex;
       align-items: center;
       gap: 6px;
-      flex-wrap: wrap;
-      margin-top: 2px;
-    }
-
-    .mult-chip {
-      font-size: 0.7rem;
+      font-size: 0.72rem;
       font-family: ui-monospace, monospace;
-      padding: 2px 7px;
-      border-radius: 6px;
-      background: #0d0d0f;
-      border: 1px solid #27272a;
-      color: #a1a1aa;
+      color: #71717a;
     }
 
-    .mult-chip.active {
-      border-color: rgba(74, 222, 128, 0.4);
+    .mult-item.active {
       color: #86efac;
     }
 
-    .mult-chip.boss {
-      border-color: rgba(250, 204, 21, 0.45);
+    .mult-item.boss {
       color: #fde047;
     }
 
-    .mult-total {
-      margin-left: auto;
-      font-size: 0.78rem;
-      font-weight: 700;
-      font-family: ui-monospace, monospace;
-      color: #f4f4f5;
+    .sep {
+      color: #3f3f46;
     }
 
-    .goal-box {
-      flex-direction: row;
+    .goal-row {
+      display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 10px;
-      flex-wrap: wrap;
     }
 
     .goal-left {
@@ -273,8 +380,8 @@ import { ModalShellComponent } from '../shared/modal-shell.component';
     }
 
     .goal-ring {
-      width: 44px;
-      height: 44px;
+      width: 38px;
+      height: 38px;
       transform: rotate(-90deg);
       flex-shrink: 0;
     }
@@ -282,134 +389,206 @@ import { ModalShellComponent } from '../shared/modal-shell.component';
     .ring-bg {
       fill: none;
       stroke: #27272a;
-      stroke-width: 4.5;
+      stroke-width: 4;
     }
 
     .ring-fg {
       fill: none;
       stroke: #4ade80;
-      stroke-width: 4.5;
+      stroke-width: 4;
       stroke-linecap: round;
       transition: stroke-dashoffset 0.3s ease;
     }
 
+    .goal-info {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
     .goal-title {
+      display: flex;
+      align-items: center;
+      gap: 5px;
       font-size: 0.84rem;
       font-weight: 600;
-      display: flex;
-      align-items: center;
-      gap: 6px;
+      color: #f4f4f5;
     }
 
-    .done-tag {
-      font-size: 0.66rem;
-      font-family: ui-monospace, monospace;
+    .check-icon {
+      width: 14px;
+      height: 14px;
       color: #4ade80;
-      border: 1px solid rgba(74, 222, 128, 0.35);
-      padding: 1px 5px;
-      border-radius: 4px;
+      display: block;
+      flex-shrink: 0;
     }
 
-    .goal-sub {
-      font-size: 0.76rem;
+    .goal-editor {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding-top: 6px;
+    }
+
+    .segmented {
+      display: inline-flex;
+      align-self: flex-start;
+      background: #0d0d0f;
+      border: 1px solid #27272a;
+      border-radius: 7px;
+      padding: 2px;
+      gap: 2px;
+    }
+
+    .seg-btn {
+      background: transparent;
+      border: none;
       color: #a1a1aa;
-      font-family: ui-monospace, monospace;
+      font-size: 0.74rem;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 5px;
+      cursor: pointer;
     }
 
-    .goal-controls {
+    .seg-btn.active {
+      background: #27272a;
+      color: #f4f4f5;
+    }
+
+    .preset-row {
       display: flex;
       align-items: center;
-      gap: 6px;
+      gap: 5px;
+      flex-wrap: wrap;
     }
 
-    .mini-select,
-    .mini-input {
+    .chip {
+      background: #18181b;
+      color: #d4d4d8;
+      border: 1px solid #27272a;
+      border-radius: 6px;
+      height: 26px;
+      padding: 0 9px;
+      font-size: 0.74rem;
+      font-weight: 600;
+      font-family: ui-monospace, monospace;
+      cursor: pointer;
+    }
+
+    .chip:hover {
+      background: #27272a;
+    }
+
+    .chip.active {
+      background: #f4f4f5;
+      border-color: #f4f4f5;
+      color: #09090b;
+    }
+
+    .custom-input {
+      width: 72px;
+      height: 26px;
       background: #0d0d0f;
       color: #f4f4f5;
       border: 1px solid #27272a;
       border-radius: 6px;
-      padding: 5px 7px;
-      font-size: 0.76rem;
-    }
-
-    .mini-input {
-      width: 68px;
-      font-family: ui-monospace, monospace;
-    }
-
-    .quests-section {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-
-    .section-label {
-      font-size: 0.7rem;
-      font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-      color: #71717a;
+      padding: 0 7px;
+      font-size: 0.74rem;
       font-family: ui-monospace, monospace;
     }
 
     .quest-list {
       display: flex;
       flex-direction: column;
-      gap: 7px;
     }
 
-    .quest-row {
-      background: #18181b;
-      border: 1px solid #27272a;
-      border-radius: 9px;
-      padding: 9px 11px;
+    .quest-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 9px 0;
+      border-bottom: 1px solid #1f1f23;
+    }
+
+    .quest-item:last-child {
+      border-bottom: none;
+      padding-bottom: 2px;
+    }
+
+    .quest-item:first-child {
+      padding-top: 2px;
+    }
+
+    .quest-icon {
+      width: 16px;
+      height: 16px;
+      color: #71717a;
+      flex-shrink: 0;
+    }
+
+    .quest-item.done .quest-icon {
+      color: #4ade80;
+    }
+
+    .quest-mid {
+      flex: 1;
+      min-width: 0;
       display: flex;
       flex-direction: column;
-      gap: 6px;
-    }
-
-    .quest-row.done {
-      border-color: rgba(74, 222, 128, 0.3);
+      gap: 5px;
     }
 
     .quest-top {
       display: flex;
       justify-content: space-between;
-      align-items: center;
+      align-items: baseline;
       gap: 8px;
     }
 
     .quest-title {
-      font-size: 0.8rem;
+      font-size: 0.82rem;
+      font-weight: 500;
       color: #e4e4e7;
     }
 
-    .quest-row.done .quest-title {
+    .quest-item.done .quest-title {
       color: #a1a1aa;
-      text-decoration: line-through;
     }
 
-    .quest-reward {
+    .quest-track {
+      width: 100%;
+      height: 4px;
+      background: #27272a;
+      border-radius: 999px;
+      overflow: hidden;
+    }
+
+    .quest-fill {
+      height: 100%;
+      background: #4ade80;
+      border-radius: 999px;
+      transition: width 0.25s ease;
+    }
+
+    .quest-right {
+      min-width: 36px;
+      display: flex;
+      justify-content: flex-end;
+      flex-shrink: 0;
+    }
+
+    .quest-xp {
       font-size: 0.72rem;
       font-weight: 600;
       font-family: ui-monospace, monospace;
-      color: #4ade80;
-    }
-
-    .quest-bottom {
-      display: flex;
-      align-items: center;
-      gap: 8px;
+      color: #a1a1aa;
     }
 
     .zen-note {
       font-size: 0.82rem;
       color: #a1a1aa;
       line-height: 1.45;
-      background: #18181b;
-      border: 1px solid #27272a;
-      border-radius: 9px;
-      padding: 12px;
     }
   `,
 })
@@ -419,30 +598,24 @@ export class GamificationModalComponent {
   readonly project = input<TapestryProject | null>(null);
   readonly closed = output<void>();
 
-  readonly ringCirc = 2 * Math.PI * 19;
+  readonly editingGoal = signal(false);
+  readonly ringCirc = 2 * Math.PI * 16;
 
   readonly level = this.gamification.levelInfo;
   readonly mult = computed(() => this.gamification.getCurrentMultipliers(this.project()));
   readonly goal = computed(() => this.gamification.getDailyGoalProgress(this.project()));
   readonly quests = computed(() => this.gamification.getDailyQuests(this.project()));
+  readonly goalPresets = computed(() =>
+    this.gamification.config().dailyGoalType === 'rows' ? [0, 1, 2, 4] : [0, 100, 250, 500],
+  );
 
   readonly ringOffset = computed(() => this.ringCirc * (1 - this.goal().pct / 100));
 
-  onToggleEnabled(event: Event): void {
-    const input = event.target as HTMLInputElement | null;
-    if (input) this.gamification.setEnabled(input.checked);
-  }
-
-  onToggleSound(event: Event): void {
-    const input = event.target as HTMLInputElement | null;
-    if (input) this.gamification.setSoundEnabled(input.checked);
-  }
-
   onGoalTypeChange(type: DailyGoalType): void {
-    this.gamification.setDailyGoal(type, this.gamification.config().dailyGoalTarget);
+    this.gamification.setDailyGoal(type, 0);
   }
 
-  onGoalTargetChange(val: number): void {
+  onGoalTargetChange(val: number | null): void {
     this.gamification.setDailyGoal(this.gamification.config().dailyGoalType, Number(val) || 0);
   }
 }

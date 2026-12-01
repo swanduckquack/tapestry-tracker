@@ -40,7 +40,7 @@ import { SupabaseService } from '../../services/supabase.service';
               type="button"
               class="icon-btn xp-btn"
               (click)="gamificationClicked.emit()"
-              [title]="'Level ' + gamification.levelInfo().level + ' · ' + gamification.levelInfo().title + ' · Daily Goal ' + dailyGoalProgress().pct + '%'"
+              [title]="'Lv. ' + gamification.levelInfo().level + ' · Goal ' + dailyGoalProgress().pct + '%'"
               aria-label="Progress and Quests"
             >
               <svg class="mini-ring" viewBox="0 0 20 20">
@@ -401,12 +401,37 @@ import { SupabaseService } from '../../services/supabase.service';
     }
 
     @media (max-width: 960px) and (orientation: portrait), (max-width: 600px) {
-      .project-select {
-        flex: 1;
-        max-width: none;
+      .topbar {
+        padding: 4px 8px;
+        gap: 6px;
       }
 
-      .session-clock {
+      .topbar-actions {
+        gap: 4px;
+      }
+
+      .project-select {
+        flex: 1;
+        min-width: 68px;
+        max-width: none;
+        padding: 4px 6px;
+        font-size: 0.76rem;
+        text-overflow: ellipsis;
+      }
+
+      .icon-btn {
+        height: 30px;
+        min-width: 28px;
+        padding: 0 6px;
+      }
+
+      .session-pill {
+        height: 30px;
+      }
+
+      .session-clock,
+      .xp-mult,
+      .count-badge {
         display: none;
       }
     }
@@ -420,6 +445,11 @@ import { SupabaseService } from '../../services/supabase.service';
       .icon-btn {
         height: 28px;
         min-width: 28px;
+        padding: 0 6px;
+      }
+
+      .session-pill {
+        height: 28px;
       }
     }
   `,

@@ -43,10 +43,10 @@ import { SectionEngineService } from '../../services/section-engine.service';
               }
             </svg>
             @if (gamification.config().enabled && currentRowIsBoss()) {
-              <span class="game-tag boss" title="Top 15% hardest row in this tapestry (1.5× XP)">BOSS 1.5×</span>
+              <span class="game-tag boss" title="Dense row (1.5× XP)">DENSE 1.5×</span>
             }
             @if (gamification.config().enabled && gamification.confettiChain() >= 2) {
-              <span class="game-tag chain" title="Consecutive short color switches bonus">
+              <span class="game-tag chain" title="Consecutive short color switches">
                 ×{{ gamification.confettiChain() }}
               </span>
             }
@@ -476,6 +476,21 @@ import { SectionEngineService } from '../../services/section-engine.service';
     }
 
     @media (max-height: 520px) and (orientation: landscape) {
+      .active-card {
+        padding: 8px 10px;
+        gap: 6px;
+      }
+
+      .big-swatch {
+        width: 38px;
+        height: 38px;
+        font-size: 1rem;
+      }
+
+      .stitch-count {
+        font-size: 1.25rem;
+      }
+
       .complete-btn,
       .undo-btn {
         height: 34px;

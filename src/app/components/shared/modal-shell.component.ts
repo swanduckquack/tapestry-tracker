@@ -131,6 +131,41 @@ import { ChangeDetectionStrategy, Component, input, output } from '@angular/core
       flex-direction: column;
       gap: 14px;
       overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    @media (max-width: 480px) {
+      .modal-backdrop {
+        padding: 10px;
+      }
+
+      .modal-header {
+        padding: 12px 14px;
+      }
+
+      .modal-body {
+        padding: 12px 14px 14px;
+        gap: 12px;
+      }
+    }
+
+    @media (max-height: 520px) and (orientation: landscape) {
+      .modal-backdrop {
+        padding: 8px;
+      }
+
+      .modal-card {
+        max-height: 94dvh;
+      }
+
+      .modal-header {
+        padding: 10px 14px;
+      }
+
+      .modal-body {
+        padding: 10px 14px 12px;
+        gap: 10px;
+      }
     }
   `,
 })

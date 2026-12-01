@@ -238,6 +238,17 @@ import { SectionEngineService } from '../../services/section-engine.service';
       color: #a1a1aa;
       font-family: ui-monospace, monospace;
     }
+
+    @media (max-height: 520px) and (orientation: landscape) {
+      .progress-card {
+        padding: 7px 9px;
+      }
+
+      .strip-wrap {
+        margin-top: 6px;
+        padding-top: 5px;
+      }
+    }
   `,
 })
 export class RowProgressStripComponent {
