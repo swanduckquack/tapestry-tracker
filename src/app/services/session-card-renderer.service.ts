@@ -35,10 +35,13 @@ export class SessionCardRendererService {
     const innerW = cardW - pad * 2;
     const visualH = mode === 'strip' ? 248 : 290;
     const hasBadges = summary.badges.length > 0;
+    const hasColors = summary.colorBreakdown.length > 0;
     const headerH = hasBadges ? 76 : 50;
     const statsH = 68;
+    const colorsH = hasColors ? 34 : 0;
     const barH = 34;
-    const cardH = pad + headerH + 14 + visualH + 16 + statsH + 16 + barH + pad;
+    const cardH =
+      pad + headerH + 14 + visualH + 16 + statsH + (hasColors ? 12 + colorsH : 0) + 14 + barH + pad;
 
     const canvas = document.createElement('canvas');
     canvas.width = cardW * scale;
@@ -218,8 +221,64 @@ export class SessionCardRendererService {
       }
     });
 
+    // Compact Yarn Color Breakdown Row
+    if (hasColors) {
+      y += statsH + 12;
+      let cx = pad;
+      const chipH = 24;
+      ctx.font = '600 11px ui-monospace, SFMono-Regular, monospace';
+      ctx.textBaseline = 'middle';
+
+      for (let i = 0; i < summary.colorBreakdown.length; i++) {
+        const item = summary.colorBreakdown[i];
+        const countStr = item.count.toLocaleString();
+        const textW = ctx.measureText(countStr).width;
+        const chipW = 24 + textW + 10;
+        const remaining = summary.colorBreakdown.length - i;
+
+        // Reserve space for "+N" overflow pill if needed
+        if (remaining > 1 && cx + chipW + 44 > cardW - pad) {
+          const moreStr = `+${remaining}`;
+          const moreW = ctx.measureText(moreStr).width + 16;
+          this.roundRect(ctx, cx, y + 4, moreW, chipH, 7);
+          ctx.fillStyle = '#24201d';
+          ctx.fill();
+          ctx.strokeStyle = '#2e2925';
+          ctx.lineWidth = 1;
+          ctx.stroke();
+          ctx.fillStyle = '#a89f94';
+          ctx.fillText(moreStr, cx + 8, y + 4 + chipH / 2 + 0.5);
+          break;
+        }
+        if (cx + chipW > cardW - pad) break;
+
+        this.roundRect(ctx, cx, y + 4, chipW, chipH, 7);
+        ctx.fillStyle = '#24201d';
+        ctx.fill();
+        ctx.strokeStyle = '#2e2925';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        // Exact yarn swatch square
+        this.roundRect(ctx, cx + 5, y + 8, 15, 15, 3.5);
+        ctx.fillStyle = item.hex;
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
+        ctx.lineWidth = 0.8;
+        ctx.stroke();
+
+        ctx.fillStyle = '#e7e1da';
+        ctx.fillText(countStr, cx + 25, y + 4 + chipH / 2 + 0.5);
+        cx += chipW + 6;
+      }
+
+      ctx.textBaseline = 'top';
+      y += colorsH + 14;
+    } else {
+      y += statsH + 14;
+    }
+
     // Bottom Progress Bar
-    y += statsH + 16;
     ctx.fillStyle = '#a89f94';
     ctx.font = '500 11.5px ui-monospace, SFMono-Regular, monospace';
     ctx.fillText(

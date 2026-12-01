@@ -193,6 +193,23 @@ import { ModalShellComponent } from '../shared/modal-shell.component';
         </div>
       </div>
 
+      @if (summary().colorBreakdown.length > 0) {
+        <div class="color-breakdown" aria-label="Stitches per yarn color">
+          @for (c of summary().colorBreakdown; track c.colorId) {
+            <span class="color-chip" [title]="c.name + ': ' + c.count.toLocaleString() + ' st'">
+              <span
+                class="chip-swatch"
+                [style.background]="c.hex"
+                [style.color]="isLightHex(c.hex) ? '#1c1917' : '#f2ede7'"
+              >
+                {{ c.symbol }}
+              </span>
+              <span class="chip-count">{{ c.count.toLocaleString() }}</span>
+            </span>
+          }
+        </div>
+      }
+
       <div class="progress-block">
         <div class="progress-meta">
           <span>
@@ -426,6 +443,42 @@ import { ModalShellComponent } from '../shared/modal-shell.component';
       font-size: 0.7rem;
       color: #c98a5b;
       font-family: ui-monospace, monospace;
+    }
+
+    .color-breakdown {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .color-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      background: #24201d;
+      border: 1px solid #2e2925;
+      border-radius: 7px;
+      padding: 3px 7px 3px 4px;
+      font-size: 0.74rem;
+      font-family: ui-monospace, monospace;
+      color: #e7e1da;
+    }
+
+    .chip-swatch {
+      width: 16px;
+      height: 16px;
+      border-radius: 4px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.64rem;
+      font-weight: 700;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      flex-shrink: 0;
+    }
+
+    .chip-count {
+      font-weight: 600;
     }
 
     .progress-block {
@@ -691,6 +744,13 @@ export class SessionSummaryModalComponent {
 
   formatEtaStr(hours: number): string {
     return formatEta(hours);
+  }
+
+  isLightHex(hex: string): boolean {
+    const r = parseInt(hex.slice(1, 3), 16) || 0;
+    const g = parseInt(hex.slice(3, 5), 16) || 0;
+    const b = parseInt(hex.slice(5, 7), 16) || 0;
+    return (r * 299 + g * 587 + b * 114) / 1000 > 145;
   }
 
   async onCopyImage(): Promise<void> {

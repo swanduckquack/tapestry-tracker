@@ -1,12 +1,14 @@
-﻿import { Injectable } from '@angular/core';
+﻿import { inject, Injectable } from '@angular/core';
 import {
   DayGroupSummary,
   SessionBadge,
+  SessionColorCount,
   SessionSummaryData,
   StitchRange,
   StitchSession,
 } from '../models/session.model';
 import { TapestryProject } from '../models/tapestry.model';
+import { SectionEngineService } from './section-engine.service';
 import { countRanges, mergeRanges, toLocalDateString } from './session-store.service';
 
 export function formatDuration(ms: number): string {
@@ -75,6 +77,8 @@ export function isIndexInRanges(index: number, ranges: StitchRange[]): boolean {
 
 @Injectable({ providedIn: 'root' })
 export class SessionSummaryService {
+  private readonly engine = inject(SectionEngineService);
+
   /** Compute consecutive calendar days with >= 1 stitch, ending today or yesterday. */
   computeCurrentStreak(dayGroups: DayGroupSummary[]): number {
     const activeDates = new Set(dayGroups.filter((g) => g.totalStitches > 0).map((g) => g.date));
@@ -318,6 +322,45 @@ export class SessionSummaryService {
       peakMultiplier: input.peakMultiplier,
       levelLabel: input.levelLabel,
       badges,
+      colorBreakdown: this.computeColorBreakdown(project, input.ranges),
     };
+  }
+
+  private computeColorBreakdown(
+    project: TapestryProject,
+    ranges: StitchRange[],
+  ): SessionColorCount[] {
+    if (ranges.length === 0) return [];
+    const counts = new Map<number, number>();
+    const total = project.width * project.height;
+
+    for (const r of ranges) {
+      const start = Math.max(0, r.start);
+      const end = Math.min(total, r.end);
+      for (let lin = start; lin < end; lin++) {
+        const cell = this.engine.linearToCell(
+          lin,
+          project.width,
+          project.height,
+          project.direction,
+        );
+        const rawIdx = project.grid[cell.row * project.width + cell.col] ?? 0;
+        const effIdx = this.engine.resolveEffectiveColorIndex(project.colors, rawIdx);
+        counts.set(effIdx, (counts.get(effIdx) ?? 0) + 1);
+      }
+    }
+
+    return [...counts.entries()]
+      .map(([idx, count]) => {
+        const c = project.colors[idx];
+        return {
+          colorId: c?.id ?? `c-${idx}`,
+          name: c?.name ?? 'Unknown',
+          symbol: c?.symbol ?? '?',
+          hex: c?.hex ?? '#787067',
+          count,
+        };
+      })
+      .sort((a, b) => b.count - a.count);
   }
 }

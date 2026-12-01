@@ -135,6 +135,8 @@ describe('Session tracking & summary utilities', () => {
     expect(summary.progressAfterPct).toBeCloseTo(50, 1);
     expect(summary.etaHours).toBeCloseTo(8 / 48, 3);
     expect(summary.badges.some((b) => b.label === '50%')).toBe(true);
+    expect(summary.colorBreakdown.reduce((s, c) => s + c.count, 0)).toBe(8);
+    expect(summary.colorBreakdown[0].count).toBeGreaterThanOrEqual(summary.colorBreakdown[1].count);
   });
 
   it('formats durations and ETAs', () => {

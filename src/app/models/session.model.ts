@@ -54,6 +54,14 @@ export interface SessionBadge {
   tone: 'accent' | 'gold' | 'neutral';
 }
 
+export interface SessionColorCount {
+  colorId: string;
+  name: string;
+  symbol: string;
+  hex: string;
+  count: number;
+}
+
 export interface SessionSummaryData {
   title: string;
   subtitle: string;
@@ -78,6 +86,7 @@ export interface SessionSummaryData {
   peakMultiplier: number;
   levelLabel: string | null;
   badges: SessionBadge[];
+  colorBreakdown: SessionColorCount[];
 }
 
 export interface DayGroupSummary {
