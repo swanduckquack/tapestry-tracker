@@ -110,6 +110,12 @@ import { RowProgressStripComponent } from './row-progress-strip.component';
     </div>
   `,
   styles: `
+    :host {
+      display: block;
+      height: 100%;
+      min-height: 0;
+    }
+
     .queue-panel {
       display: flex;
       flex-direction: column;
@@ -227,9 +233,35 @@ import { RowProgressStripComponent } from './row-progress-strip.component';
       margin-top: 1px;
     }
 
+    @media (max-width: 960px) and (orientation: portrait), (max-width: 600px) {
+      .queue-panel {
+        gap: 6px;
+        overflow-y: auto;
+        overflow-x: hidden;
+        -webkit-overflow-scrolling: touch;
+      }
+
+      .tab-body {
+        flex: none;
+        overflow-y: visible;
+      }
+    }
+
     @media (max-height: 520px) and (orientation: landscape) {
+      .queue-panel {
+        gap: 5px;
+        overflow-y: auto;
+        overflow-x: hidden;
+        -webkit-overflow-scrolling: touch;
+      }
+
       .tab-btn {
         height: 28px;
+      }
+
+      .tab-body {
+        flex: none;
+        overflow-y: visible;
       }
     }
   `,

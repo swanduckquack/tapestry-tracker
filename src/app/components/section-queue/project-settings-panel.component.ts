@@ -270,6 +270,15 @@ import { WakeLockService } from '../../services/wake-lock.service';
     .select-input {
       max-width: 195px;
     }
+
+    @media (max-width: 960px) and (orientation: portrait),
+      (max-width: 600px),
+      (max-height: 520px) and (orientation: landscape) {
+      .controls-card {
+        height: auto;
+        overflow-y: visible;
+      }
+    }
   `,
 })
 export class ProjectSettingsPanelComponent {
