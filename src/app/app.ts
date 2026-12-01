@@ -1,81 +1,56 @@
-import { Component, effect, HostListener, inject, signal } from '@angular/core';
-import { FormsModule } from '@angular/forms';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  effect,
+  inject,
+  signal,
+} from '@angular/core';
 import { AuthSyncModalComponent } from './components/auth-sync/auth-sync-modal.component';
 import { ColorLegendModalComponent } from './components/color-legend/color-legend-modal.component';
+import { GamificationModalComponent } from './components/gamification/gamification-modal.component';
 import { ImportModalComponent } from './components/import-modal/import-modal.component';
 import { SectionQueueComponent } from './components/section-queue/section-queue.component';
+import { SessionHistoryModalComponent } from './components/session-history/session-history-modal.component';
+import { SessionSummaryModalComponent } from './components/session-summary/session-summary-modal.component';
 import { TapestryCanvasComponent } from './components/tapestry-canvas/tapestry-canvas.component';
+import { TopbarComponent } from './components/topbar/topbar.component';
+import { GamificationToast } from './models/gamification.model';
+import { DayGroupSummary, SessionSummaryData, StitchSession } from './models/session.model';
+import { GamificationService } from './services/gamification.service';
 import { PdfParserService } from './services/pdf-parser.service';
 import { ProjectStoreService } from './services/project-store.service';
-import { SupabaseService } from './services/supabase.service';
+import { SessionStoreService } from './services/session-store.service';
+import { SessionSummaryService } from './services/session-summary.service';
 
 @Component({
   selector: 'app-root',
-  standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  host: {
+    '(window:keydown)': 'onKeyDown($event)',
+  },
   imports: [
-    FormsModule,
+    TopbarComponent,
     TapestryCanvasComponent,
     SectionQueueComponent,
     ColorLegendModalComponent,
     ImportModalComponent,
     AuthSyncModalComponent,
+    SessionHistoryModalComponent,
+    SessionSummaryModalComponent,
+    GamificationModalComponent,
   ],
   template: `
     <div class="app-shell">
-      <header class="topbar">
-        <div class="brand">
-          <svg class="brand-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-label="Tapestry Tracker">
-            <rect x="2.5" y="2.5" width="15" height="15" rx="2" />
-            <path d="M7.5 2.5v15M12.5 2.5v15M2.5 7.5h15M2.5 12.5h15" />
-          </svg>
-          @if (store.projects().length > 0) {
-            <select
-              class="project-select"
-              [ngModel]="store.activeProjectId()"
-              (ngModelChange)="store.selectProject($event)"
-              aria-label="Select tapestry project"
-            >
-              @for (p of store.projects(); track p.id) {
-                <option [value]="p.id">{{ p.name }} ({{ p.width }}×{{ p.height }})</option>
-              }
-            </select>
-          } @else {
-            <span class="brand-name">Tapestry Tracker</span>
-          }
-        </div>
-
-        <div class="topbar-actions">
-          <button type="button" class="icon-btn primary" (click)="showImport.set(true)" title="Import Pixel Stitch PDF" aria-label="Import PDF">
-            <svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7">
-              <path d="M8 3v10M3 8h10" stroke-linecap="round" />
-            </svg>
-          </button>
-
-          @if (store.activeProject()) {
-            <button type="button" class="icon-btn" (click)="showLegend.set(true)" title="Yarn Colors" aria-label="Yarn Colors">
-              <svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
-                <circle cx="5.5" cy="6" r="1.4" />
-                <circle cx="10.5" cy="6" r="1.4" />
-                <circle cx="8" cy="10.5" r="1.4" />
-                <rect x="2" y="2" width="12" height="12" rx="2.5" />
-              </svg>
-              <span class="count-badge">{{ store.activeProject()!.colors.length }}</span>
-            </button>
-          }
-
-          <button type="button" class="icon-btn" (click)="showAuth.set(true)" [title]="supabase.isConfigured() ? 'Supabase Sync' : 'Local Only (Configure Sync)'" aria-label="Sync Settings">
-            <svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
-              <path d="M4.5 11.5h7.2a2.3 2.3 0 0 0 .3-4.58A3.5 3.5 0 0 0 5.3 5.7 2.8 2.8 0 0 0 4.5 11.5Z" stroke-linejoin="round" />
-            </svg>
-            <span
-              class="sync-dot"
-              [class.synced]="store.syncStatus() === 'synced'"
-              [class.syncing]="store.syncStatus() === 'syncing'"
-              [class.error]="store.syncStatus() === 'error'"
-            ></span>
-          </button>
-        </div>
-      </header>
+      <app-topbar
+        (importClicked)="showImport.set(true)"
+        (legendClicked)="showLegend.set(true)"
+        (authClicked)="showAuth.set(true)"
+        (sessionsClicked)="showSessions.set(true)"
+        (gamificationClicked)="showGamification.set(true)"
+        (startSessionClicked)="startActiveSession()"
+        (endSessionClicked)="endActiveSession()"
+      />
 
       <main class="workspace">
         @if (store.activeProject(); as project) {
@@ -137,8 +112,8 @@ import { SupabaseService } from './services/supabase.service';
     @if (rowToast(); as toast) {
       <div class="row-toast" role="status" aria-live="polite">
         <svg class="toast-check" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2">
-          <circle cx="10" cy="10" r="8" class="toast-ring" />
-          <path d="M6.5 10.3l2.3 2.3 4.7-5" stroke-linecap="round" stroke-linejoin="round" class="toast-tick" />
+          <circle cx="10" cy="10" r="8" />
+          <path d="M6.5 10.3l2.3 2.3 4.7-5" stroke-linecap="round" stroke-linejoin="round" />
         </svg>
         <span class="toast-row">R{{ toast.completedRow }}</span>
         @if (toast.nextRow && toast.nextDir) {
@@ -157,27 +132,75 @@ import { SupabaseService } from './services/supabase.service';
       </div>
     }
 
-    @if (showImport()) {
-      <app-import-modal
-        (closed)="showImport.set(false)"
-        (imported)="store.addProject($event)"
-      />
+    @if (gameToast(); as gt) {
+      <div class="row-toast game-toast" role="status" aria-live="polite">
+        <span class="toast-row">{{ gt.title }}</span>
+        <span class="toast-sep">·</span>
+        <span class="game-toast-detail">{{ gt.detail }}</span>
+      </div>
     }
 
-    @if (showLegend() && store.activeProject()) {
-      <app-color-legend-modal
-        [project]="store.activeProject()!"
-        (closed)="showLegend.set(false)"
-        (colorRenamed)="store.renameColor($event.colorId, $event.name)"
-        (colorHexChanged)="store.updateColorHex($event.colorId, $event.hex)"
-        (colorReset)="store.resetColorHex($event)"
-        (allColorsReset)="store.resetAllColors()"
-        (colorMerged)="store.mergeColors($event.sourceId, $event.targetId)"
-      />
+    @defer (when showImport()) {
+      @if (showImport()) {
+        <app-import-modal
+          (closed)="showImport.set(false)"
+          (imported)="store.addProject($event)"
+        />
+      }
     }
 
-    @if (showAuth()) {
-      <app-auth-sync-modal (closed)="showAuth.set(false)" />
+    @defer (when showLegend()) {
+      @if (showLegend() && store.activeProject(); as project) {
+        <app-color-legend-modal
+          [project]="project"
+          (closed)="showLegend.set(false)"
+          (colorRenamed)="store.renameColor($event.colorId, $event.name)"
+          (colorHexChanged)="store.updateColorHex($event.colorId, $event.hex)"
+          (colorReset)="store.resetColorHex($event)"
+          (allColorsReset)="store.resetAllColors()"
+          (colorMerged)="store.mergeColors($event.sourceId, $event.targetId)"
+        />
+      }
+    }
+
+    @defer (when showAuth()) {
+      @if (showAuth()) {
+        <app-auth-sync-modal (closed)="showAuth.set(false)" />
+      }
+    }
+
+    @defer (when showSessions()) {
+      @if (showSessions() && store.activeProject(); as project) {
+        <app-session-history-modal
+          [project]="project"
+          (closed)="showSessions.set(false)"
+          (startSessionClicked)="startActiveSession()"
+          (endSessionClicked)="endActiveSession()"
+          (daySelected)="openDaySummary($event)"
+          (sessionSelected)="openSessionSummary($event)"
+        />
+      }
+    }
+
+    @defer (when activeSummary() !== null) {
+      @if (activeSummary(); as summary) {
+        @if (store.activeProject(); as project) {
+          <app-session-summary-modal
+            [project]="project"
+            [summary]="summary"
+            (closed)="activeSummary.set(null)"
+          />
+        }
+      }
+    }
+
+    @defer (when showGamification()) {
+      @if (showGamification()) {
+        <app-gamification-modal
+          [project]="store.activeProject()"
+          (closed)="showGamification.set(false)"
+        />
+      }
     }
   `,
   styles: `
@@ -188,118 +211,6 @@ import { SupabaseService } from './services/supabase.service';
       height: 100dvh;
       overflow: hidden;
       background: #0d0d0f;
-    }
-
-    .topbar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      padding: 6px 12px;
-      height: 46px;
-      background: #141416;
-      border-bottom: 1px solid #27272a;
-      flex-shrink: 0;
-    }
-
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      min-width: 0;
-      flex: 1;
-      font-weight: 600;
-      font-size: 0.92rem;
-      letter-spacing: -0.01em;
-      color: #f4f4f5;
-    }
-
-    .brand-icon {
-      width: 18px;
-      height: 18px;
-      color: #f4f4f5;
-      flex-shrink: 0;
-    }
-
-    .icon {
-      width: 15px;
-      height: 15px;
-      flex-shrink: 0;
-      display: block;
-    }
-
-    .topbar-actions {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      flex-shrink: 0;
-    }
-
-    .project-select {
-      background: #18181b;
-      color: #f4f4f5;
-      border: 1px solid #27272a;
-      border-radius: 7px;
-      padding: 5px 9px;
-      font-size: 0.8rem;
-      max-width: 240px;
-      min-width: 0;
-    }
-
-    .icon-btn {
-      position: relative;
-      background: #18181b;
-      color: #e4e4e7;
-      border: 1px solid #27272a;
-      border-radius: 7px;
-      height: 32px;
-      min-width: 32px;
-      padding: 0 8px;
-      font-size: 0.76rem;
-      font-weight: 600;
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 5px;
-    }
-
-    .icon-btn:hover {
-      background: #27272a;
-    }
-
-    .icon-btn.primary {
-      background: #f4f4f5;
-      border-color: #f4f4f5;
-      color: #09090b;
-    }
-
-    .icon-btn.primary:hover {
-      background: #e4e4e7;
-    }
-
-    .count-badge {
-      font-size: 0.72rem;
-      color: #a1a1aa;
-    }
-
-    .sync-dot {
-      width: 7px;
-      height: 7px;
-      border-radius: 50%;
-      background: #a1a1aa;
-    }
-
-    .sync-dot.synced {
-      background: #16a34a;
-    }
-
-    .sync-dot.syncing {
-      background: #d97706;
-    }
-
-    .sync-dot.error {
-      background: #dc2626;
     }
 
     .workspace {
@@ -421,6 +332,15 @@ import { SupabaseService } from './services/supabase.service';
       animation: toastPop 0.28s cubic-bezier(0.22, 1, 0.36, 1);
     }
 
+    .game-toast {
+      top: 98px;
+      border-color: rgba(74, 222, 128, 0.35);
+    }
+
+    .game-toast-detail {
+      color: #4ade80;
+    }
+
     .toast-check {
       width: 18px;
       height: 18px;
@@ -457,11 +377,6 @@ import { SupabaseService } from './services/supabase.service';
     }
 
     @media (max-width: 960px) and (orientation: portrait), (max-width: 600px) {
-      .project-select {
-        flex: 1;
-        max-width: none;
-      }
-
       .workspace {
         padding: 6px;
       }
@@ -475,16 +390,6 @@ import { SupabaseService } from './services/supabase.service';
     }
 
     @media (max-height: 520px) and (orientation: landscape) {
-      .topbar {
-        height: 38px;
-        padding: 4px 10px;
-      }
-
-      .icon-btn {
-        height: 28px;
-        min-width: 28px;
-      }
-
       .workspace {
         padding: 6px;
       }
@@ -500,12 +405,19 @@ import { SupabaseService } from './services/supabase.service';
 })
 export class App {
   readonly store = inject(ProjectStoreService);
-  readonly supabase = inject(SupabaseService);
+  readonly sessionStore = inject(SessionStoreService);
+  readonly gamification = inject(GamificationService);
+  private readonly summarySvc = inject(SessionSummaryService);
   private readonly parser = inject(PdfParserService);
+  private readonly destroyRef = inject(DestroyRef);
 
   readonly showImport = signal(false);
   readonly showLegend = signal(false);
   readonly showAuth = signal(false);
+  readonly showSessions = signal(false);
+  readonly showGamification = signal(false);
+  readonly activeSummary = signal<SessionSummaryData | null>(null);
+  readonly gameToast = signal<GamificationToast | null>(null);
   readonly rowGlowEvent = signal<{ visualRow: number; seq: number } | null>(null);
   readonly rowToast = signal<{
     completedRow: number;
@@ -514,8 +426,14 @@ export class App {
   } | null>(null);
 
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
+  private gameToastTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor() {
+    this.destroyRef.onDestroy(() => {
+      if (this.toastTimer) clearTimeout(this.toastTimer);
+      if (this.gameToastTimer) clearTimeout(this.gameToastTimer);
+    });
+
     effect(() => {
       const ev = this.store.rowCompletedEvent();
       if (!ev) return;
@@ -528,15 +446,74 @@ export class App {
       if (this.toastTimer) clearTimeout(this.toastTimer);
       this.toastTimer = setTimeout(() => this.rowToast.set(null), 2600);
     });
+
+    effect(() => {
+      const gt = this.gamification.lastToast();
+      if (!gt || !this.gamification.config().enabled) return;
+      this.gameToast.set(gt);
+      if (this.gameToastTimer) clearTimeout(this.gameToastTimer);
+      this.gameToastTimer = setTimeout(() => this.gameToast.set(null), 2800);
+    });
   }
 
   loadSample(): void {
     this.store.addProject(this.parser.createSampleProject());
   }
 
-  @HostListener('window:keydown', ['$event'])
+  startActiveSession(): void {
+    const project = this.store.activeProject();
+    if (!project) return;
+    this.gamification.resetSessionMomentum();
+    this.sessionStore.startSession(project.id, project.completedCount);
+  }
+
+  endActiveSession(): void {
+    const project = this.store.activeProject();
+    const ended = this.sessionStore.endSession();
+    this.gamification.resetSessionMomentum();
+    if (!project || !ended) return;
+    this.openSessionSummary(ended);
+  }
+
+  openSessionSummary(session: StitchSession): void {
+    const project = this.store.activeProject();
+    if (!project) return;
+    const all = this.sessionStore.getProjectSessions(project.id);
+    const days = this.sessionStore.getDayGroups(project.id);
+    const lvl = this.gamification.levelInfo();
+    this.activeSummary.set(
+      this.summarySvc.buildForSession(project, session, all, days, {
+        enabled: this.gamification.config().enabled,
+        levelLabel: `Lv. ${lvl.level} · ${lvl.title}`,
+      }),
+    );
+  }
+
+  openDaySummary(day: DayGroupSummary): void {
+    const project = this.store.activeProject();
+    if (!project) return;
+    const all = this.sessionStore.getProjectSessions(project.id);
+    const days = this.sessionStore.getDayGroups(project.id);
+    const lvl = this.gamification.levelInfo();
+    this.activeSummary.set(
+      this.summarySvc.buildForDay(project, day, all, days, {
+        enabled: this.gamification.config().enabled,
+        levelLabel: `Lv. ${lvl.level} · ${lvl.title}`,
+      }),
+    );
+  }
+
   onKeyDown(event: KeyboardEvent): void {
-    if (this.showImport() || this.showLegend() || this.showAuth()) return;
+    if (
+      this.showImport() ||
+      this.showLegend() ||
+      this.showAuth() ||
+      this.showSessions() ||
+      this.showGamification() ||
+      this.activeSummary() !== null
+    ) {
+      return;
+    }
     if (!this.store.activeProject()) return;
 
     const target = event.target as HTMLElement | null;

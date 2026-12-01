@@ -1,0 +1,299 @@
+import { ChangeDetectionStrategy, Component, inject, input, output, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { StitchDirection, TapestryProject } from '../../models/tapestry.model';
+import { WakeLockService } from '../../services/wake-lock.service';
+
+@Component({
+  selector: 'app-project-settings-panel',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [FormsModule],
+  template: `
+    <div class="controls-card">
+      <div class="control-row">
+        <label for="jumpRow" class="ctrl-label">
+          <svg class="ctrl-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+            <path d="M3 4.5l4.5 3.5L3 11.5V4.5ZM8.5 4.5L13 8l-4.5 3.5V4.5Z" stroke-linejoin="round" />
+          </svg>
+          Row (1–{{ project().height }})
+        </label>
+        <div class="jump-row-group">
+          <input
+            id="jumpRow"
+            type="number"
+            min="1"
+            [max]="project().height"
+            class="num-input wide"
+            placeholder="#"
+            [ngModel]="jumpRowInput()"
+            (ngModelChange)="jumpRowInput.set($event)"
+            (keydown.enter)="jumpToRow()"
+          />
+          <button type="button" class="chip" (click)="jumpToRow()" title="Jump to row" aria-label="Jump">
+            <svg class="mini-icon" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.7">
+              <path d="M3 7h8M8 4l3 3-3 3" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="control-row">
+        <label for="maxChunk" class="ctrl-label">
+          <svg class="ctrl-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+            <rect x="2.5" y="4" width="4.5" height="8" rx="1" />
+            <rect x="9" y="4" width="4.5" height="8" rx="1" />
+          </svg>
+          Chunk
+        </label>
+        <div class="chip-group">
+          @for (preset of [0, 10, 15, 20]; track preset) {
+            <button
+              type="button"
+              class="chip"
+              [class.active]="project().maxChunkStitches === preset"
+              (click)="settingsChanged.emit({ maxChunkStitches: preset })"
+            >
+              {{ preset === 0 ? '∞' : preset }}
+            </button>
+          }
+          <input
+            id="maxChunk"
+            type="number"
+            min="0"
+            max="500"
+            class="num-input"
+            [ngModel]="project().maxChunkStitches"
+            (ngModelChange)="settingsChanged.emit({ maxChunkStitches: +$event || 0 })"
+            title="Custom max stitches per card (0 = full run)"
+          />
+        </div>
+      </div>
+
+      <div class="control-row">
+        <span class="ctrl-label">
+          <svg class="ctrl-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+            <path d="M3 4.5h10M3 8h10M3 11.5h6" stroke-linecap="round" />
+          </svg>
+          Queue
+        </span>
+        <div class="chip-group">
+          @for (q of [3, 5, 8, 12]; track q) {
+            <button
+              type="button"
+              class="chip"
+              [class.active]="project().queueLength === q"
+              (click)="settingsChanged.emit({ queueLength: q })"
+            >
+              {{ q }}
+            </button>
+          }
+        </div>
+      </div>
+
+      <div class="control-row">
+        <label for="dirSelect" class="ctrl-label">
+          <svg class="ctrl-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+            <path d="M4 12V4m0 0L2 6m2-2l2 2M12 4v8m0 0l-2-2m2 2l2-2" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+          Order
+        </label>
+        <select
+          id="dirSelect"
+          class="select-input"
+          [ngModel]="project().direction"
+          (ngModelChange)="settingsChanged.emit({ direction: $event })"
+        >
+          <option value="bottom-up-serpentine">Bottom-Up · Alternating</option>
+          <option value="bottom-up-ltr">Bottom-Up · L → R</option>
+          <option value="top-down-serpentine">Top-Down · Alternating</option>
+          <option value="top-down-ltr">Top-Down · L → R</option>
+        </select>
+      </div>
+
+      <div class="control-row">
+        <label for="cmStitch" class="ctrl-label">
+          <svg class="ctrl-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+            <path d="M2.5 10.5L10.5 2.5l3 3-8 8-3-3Z" stroke-linejoin="round" />
+            <path d="M6.5 6.5l1.5 1.5M9 4l1.5 1.5" stroke-linecap="round" />
+          </svg>
+          cm / st
+        </label>
+        <input
+          id="cmStitch"
+          type="number"
+          min="0"
+          max="50"
+          step="0.5"
+          class="num-input wide"
+          placeholder="0"
+          [ngModel]="cmPerStitch()"
+          (ngModelChange)="cmPerStitchChanged.emit(+$event || 0)"
+        />
+      </div>
+
+      <div class="control-row">
+        <label for="rowGlowToggle" class="ctrl-label">
+          <svg class="ctrl-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+            <path d="M8 2l1.4 3.6L13 7l-3.6 1.4L8 12l-1.4-3.6L3 7l3.6-1.4L8 2Z" stroke-linejoin="round" />
+          </svg>
+          Row glow
+        </label>
+        <button
+          id="rowGlowToggle"
+          type="button"
+          class="chip"
+          [class.active]="rowCelebration()"
+          (click)="rowCelebrationChanged.emit(!rowCelebration())"
+        >
+          {{ rowCelebration() ? 'On' : 'Off' }}
+        </button>
+      </div>
+
+      @if (wakeLock.isSupported) {
+        <div class="control-row">
+          <label for="wakeLockToggle" class="ctrl-label">
+            <svg class="ctrl-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+              <circle cx="8" cy="8" r="3" />
+              <path d="M8 2v1.5M8 12.5V14M2 8h1.5M12.5 8H14M3.8 3.8l1 1M11.2 11.2l1 1M12.2 3.8l-1 1M4.8 11.2l-1 1" stroke-linecap="round" />
+            </svg>
+            Screen awake
+          </label>
+          <button
+            id="wakeLockToggle"
+            type="button"
+            class="chip"
+            [class.active]="wakeLock.enabled()"
+            (click)="wakeLock.toggle()"
+          >
+            {{ wakeLock.enabled() ? 'On' : 'Off' }}
+          </button>
+        </div>
+      }
+    </div>
+  `,
+  styles: `
+    .controls-card {
+      background: #141416;
+      border: 1px solid #27272a;
+      border-radius: 10px;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      overflow-y: auto;
+      height: 100%;
+    }
+
+    .control-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      min-height: 28px;
+    }
+
+    .ctrl-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.78rem;
+      color: #a1a1aa;
+      flex-shrink: 0;
+    }
+
+    .ctrl-icon {
+      width: 14px;
+      height: 14px;
+      color: #71717a;
+      display: block;
+    }
+
+    .mini-icon {
+      width: 13px;
+      height: 13px;
+      display: block;
+    }
+
+    .jump-row-group,
+    .chip-group {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+
+    .chip {
+      background: #18181b;
+      color: #d4d4d8;
+      border: 1px solid #27272a;
+      border-radius: 6px;
+      height: 26px;
+      padding: 0 8px;
+      font-size: 0.74rem;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .chip:hover {
+      background: #27272a;
+    }
+
+    .chip.active {
+      background: #f4f4f5;
+      border-color: #f4f4f5;
+      color: #09090b;
+    }
+
+    .num-input,
+    .select-input {
+      background: #0d0d0f;
+      color: #f4f4f5;
+      border: 1px solid #27272a;
+      border-radius: 6px;
+      height: 26px;
+      padding: 0 7px;
+      font-size: 0.76rem;
+    }
+
+    .num-input {
+      width: 48px;
+      font-family: ui-monospace, monospace;
+    }
+
+    .num-input.wide {
+      width: 66px;
+    }
+
+    .select-input {
+      max-width: 195px;
+    }
+  `,
+})
+export class ProjectSettingsPanelComponent {
+  readonly wakeLock = inject(WakeLockService);
+
+  readonly project = input.required<TapestryProject>();
+  readonly cmPerStitch = input(0);
+  readonly rowCelebration = input(true);
+
+  readonly jumpToCountClicked = output<number>();
+  readonly cmPerStitchChanged = output<number>();
+  readonly rowCelebrationChanged = output<boolean>();
+  readonly settingsChanged = output<{
+    direction?: StitchDirection;
+    maxChunkStitches?: number;
+    queueLength?: number;
+  }>();
+
+  readonly jumpRowInput = signal<number | null>(null);
+
+  jumpToRow(): void {
+    const rowNum = this.jumpRowInput();
+    const proj = this.project();
+    if (!rowNum || rowNum < 1 || rowNum > proj.height) return;
+    this.jumpToCountClicked.emit((rowNum - 1) * proj.width);
+  }
+}
