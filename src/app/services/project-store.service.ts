@@ -1,7 +1,9 @@
 import { computed, effect, inject, Injectable, signal } from '@angular/core';
 import { RealtimeChannel } from '@supabase/supabase-js';
 import { StitchColor, StitchDirection, TapestryProject } from '../models/tapestry.model';
+import { GamificationService } from './gamification.service';
 import { SectionEngineService } from './section-engine.service';
+import { SessionStoreService } from './session-store.service';
 import { SupabaseService } from './supabase.service';
 
 const LOCAL_PROJECTS_KEY = 'tapestry_projects_v1';
@@ -41,10 +43,12 @@ interface SupabaseRow {
 export class ProjectStoreService {
   private readonly engine = inject(SectionEngineService);
   private readonly supabase = inject(SupabaseService);
+  private readonly sessionStore = inject(SessionStoreService);
+  private readonly gamification = inject(GamificationService);
 
   readonly projects = signal<TapestryProject[]>([]);
   readonly activeProjectId = signal<string | null>(null);
-  readonly undoStack = signal<number[]>([]);
+  readonly undoStack = signal<Array<{ count: number; isJump: boolean }>>([]);
   readonly syncStatus = signal<'local' | 'syncing' | 'synced' | 'error'>('local');
   readonly cmPerStitch = signal<number>(this.loadCmPerStitch());
   readonly rowCelebrationEnabled = signal<boolean>(this.loadRowCelebrationEnabled());
@@ -100,6 +104,7 @@ export class ProjectStoreService {
 
   deleteProject(id: string): void {
     this.projects.update((list) => list.filter((p) => p.id !== id));
+    this.sessionStore.deleteProjectSessions(id);
     if (this.activeProjectId() === id) {
       const next = this.projects()[0]?.id ?? null;
       this.activeProjectId.set(next);
@@ -119,8 +124,16 @@ export class ProjectStoreService {
 
     const current = sections[0];
     const prevCount = project.completedCount;
-    this.undoStack.update((stack) => [...stack.slice(-49), prevCount]);
+    this.undoStack.update((stack) => [...stack.slice(-49), { count: prevCount, isJump: false }]);
     this.patchActiveProject({ completedCount: current.endIndex });
+    const award = this.gamification.awardForAdvance(project, prevCount, current.endIndex);
+    this.sessionStore.recordStitchAdvance(
+      project.id,
+      prevCount,
+      current.endIndex,
+      award?.totalXp ?? 0,
+      award?.multiplier ?? 1,
+    );
     this.checkRowCompletion(project, prevCount, current.endIndex);
   }
 
@@ -134,8 +147,16 @@ export class ProjectStoreService {
     const target = Math.min(current.endIndex, prevCount + count);
     if (target === prevCount) return;
 
-    this.undoStack.update((stack) => [...stack.slice(-49), prevCount]);
+    this.undoStack.update((stack) => [...stack.slice(-49), { count: prevCount, isJump: false }]);
     this.patchActiveProject({ completedCount: target });
+    const award = this.gamification.awardForAdvance(project, prevCount, target);
+    this.sessionStore.recordStitchAdvance(
+      project.id,
+      prevCount,
+      target,
+      award?.totalXp ?? 0,
+      award?.multiplier ?? 1,
+    );
     this.checkRowCompletion(project, prevCount, target);
   }
 
@@ -184,16 +205,24 @@ export class ProjectStoreService {
     const stack = this.undoStack();
     if (!project || stack.length === 0) return;
 
-    const previousCount = stack[stack.length - 1];
+    const entry = stack[stack.length - 1];
+    const currentCount = project.completedCount;
     this.undoStack.set(stack.slice(0, -1));
-    this.patchActiveProject({ completedCount: previousCount });
+    this.patchActiveProject({ completedCount: entry.count });
+    if (!entry.isJump && entry.count < currentCount) {
+      const revertedXp = this.gamification.undoLastAward();
+      this.sessionStore.recordStitchUndo(project.id, currentCount, entry.count, revertedXp);
+    }
   }
 
   jumpToCount(targetCount: number): void {
     const project = this.activeProject();
     if (!project) return;
     const clamped = Math.max(0, Math.min(targetCount, project.width * project.height));
-    this.undoStack.update((stack) => [...stack.slice(-49), project.completedCount]);
+    this.undoStack.update((stack) => [
+      ...stack.slice(-49),
+      { count: project.completedCount, isJump: true },
+    ]);
     this.patchActiveProject({ completedCount: clamped });
   }
 
