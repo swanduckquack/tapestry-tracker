@@ -24,6 +24,7 @@ import { RowProgressStripComponent } from './row-progress-strip.component';
       <app-active-section-card
         [project]="project()"
         [active]="sections()[0] ?? null"
+        [nextSections]="sections().slice(1, 3)"
         [canUndo]="canUndo()"
         [cmPerStitch]="cmPerStitch()"
         (completeClicked)="completeClicked.emit()"
@@ -43,7 +44,7 @@ import { RowProgressStripComponent } from './row-progress-strip.component';
           <svg class="tab-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
             <path d="M3 4.5h10M3 8h10M3 11.5h6.5" stroke-linecap="round" />
           </svg>
-          <span class="tab-count">{{ Math.max(0, sections().length - 1) }}</span>
+          <span class="tab-count">{{ Math.max(0, sections().length - 3) }}</span>
         </button>
         <button
           type="button"
@@ -64,9 +65,9 @@ import { RowProgressStripComponent } from './row-progress-strip.component';
 
       @if (activeTab() === 'queue') {
         <div class="tab-body">
-          @if (sections().length > 1) {
+          @if (sections().length > 3) {
             <div class="up-next-list">
-              @for (sec of sections().slice(1); track sec.startIndex) {
+              @for (sec of sections().slice(3); track sec.startIndex) {
                 @let c = getColor(sec.colorIndex);
                 <div class="next-item">
                   <div

@@ -90,32 +90,60 @@ import { SectionEngineService } from '../../services/section-engine.service';
             <div class="color-name">{{ color.name }}</div>
           </div>
 
-          @if (sec.count > 1) {
-            <div class="step-buttons">
-              @for (step of [1, 5, 10]; track step) {
-                @if (step < sec.count) {
-                  <button
-                    type="button"
-                    class="step-btn"
-                    [title]="'Advance ' + step + ' stitches'"
-                    (click)="advanceStitchesClicked.emit(step)"
+          @if (nextSections().length > 0) {
+            <div class="next-two" aria-label="Next two sections">
+              @for (next of nextSections(); track next.startIndex) {
+                @let nc = getColor(next.colorIndex);
+                <div
+                  class="next-pill"
+                  [title]="next.count + ' × ' + nc.name + ' (R' + next.displayRow + ' · ' + next.startCol + '–' + next.endCol + ')'"
+                >
+                  <span
+                    class="next-dot"
+                    [style.background]="nc.hex"
+                    [style.color]="isLightHex(nc.hex) ? '#18181b' : '#ffffff'"
                   >
-                    +{{ step }}
-                  </button>
-                }
+                    {{ nc.symbol }}
+                  </span>
+                  <span class="next-cnt">{{ next.count }}</span>
+                  @if (next.displayRow !== sec.displayRow) {
+                    <svg class="turn-icon" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" aria-label="Next row">
+                      <path d="M9 3.5v3a2 2 0 0 1-2 2H3.5M5.5 6.5L3.5 8.5l2 2" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                  }
+                </div>
               }
             </div>
           }
         </div>
 
+        @if (sec.count > 1) {
+          <div class="step-buttons">
+            @for (step of [1, 5, 10]; track step) {
+              @if (step < sec.count) {
+                <button
+                  type="button"
+                  class="step-btn"
+                  [title]="'Advance ' + step + ' stitches'"
+                  (click)="advanceStitchesClicked.emit(step)"
+                >
+                  +{{ step }}
+                </button>
+              }
+            }
+          </div>
+        }
+
         @if (underneathRuns().length > 0) {
-          <div class="under-wrap" title="Current section (top) aligned over previous row (bottom)">
+          <div
+            class="under-wrap"
+            [title]="sec.rowDirection === 'ltr' ? 'Previous row below (flipped for →)' : 'Previous row below'"
+          >
             <div
               class="under-current-bar"
               [style.background]="color.hex"
-              [class.rtl]="sec.rowDirection === 'rtl'"
             ></div>
-            <div class="under-prev-bar">
+            <div class="under-prev-bar" [class.flipped]="sec.rowDirection === 'ltr'">
               @for (u of underneathRuns(); track $index) {
                 <div
                   class="under-seg"
@@ -281,19 +309,64 @@ import { SectionEngineService } from '../../services/section-engine.service';
       margin-top: 2px;
     }
 
-    .step-buttons {
+    .next-two {
       display: flex;
       flex-direction: column;
       gap: 4px;
       flex-shrink: 0;
     }
 
+    .next-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      background: #18181b;
+      border: 1px solid #27272a;
+      border-radius: 7px;
+      padding: 3px 7px 3px 4px;
+      min-width: 54px;
+    }
+
+    .next-dot {
+      width: 20px;
+      height: 20px;
+      border-radius: 5px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.7rem;
+      font-weight: 700;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      flex-shrink: 0;
+    }
+
+    .next-cnt {
+      font-size: 0.78rem;
+      font-weight: 700;
+      font-family: ui-monospace, monospace;
+      color: #e4e4e7;
+    }
+
+    .turn-icon {
+      width: 11px;
+      height: 11px;
+      color: #71717a;
+      flex-shrink: 0;
+    }
+
+    .step-buttons {
+      display: flex;
+      flex-direction: row;
+      gap: 5px;
+    }
+
     .step-btn {
+      flex: 1;
       background: #18181b;
       color: #e4e4e7;
       border: 1px solid #27272a;
       border-radius: 6px;
-      padding: 3px 8px;
+      padding: 4px 8px;
       font-size: 0.72rem;
       font-weight: 600;
       font-family: ui-monospace, monospace;
@@ -323,6 +396,10 @@ import { SectionEngineService } from '../../services/section-engine.service';
       display: flex;
       height: 18px;
       width: 100%;
+    }
+
+    .under-prev-bar.flipped {
+      flex-direction: row-reverse;
     }
 
     .under-seg {
@@ -505,6 +582,7 @@ export class ActiveSectionCardComponent {
 
   readonly project = input.required<TapestryProject>();
   readonly active = input<StitchSection | null>(null);
+  readonly nextSections = input<StitchSection[]>([]);
   readonly canUndo = input(false);
   readonly cmPerStitch = input(0);
 
