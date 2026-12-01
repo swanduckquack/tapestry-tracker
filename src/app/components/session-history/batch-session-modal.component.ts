@@ -3,13 +3,14 @@ import {
   Component,
   computed,
   effect,
+  inject,
   input,
   output,
   signal,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { TapestryProject } from '../../models/tapestry.model';
-import { toLocalDateString } from '../../services/session-store.service';
+import { SessionStoreService, toLocalDateString } from '../../services/session-store.service';
 import { ModalShellComponent } from '../shared/modal-shell.component';
 
 export interface BatchSessionSubmit {
@@ -27,7 +28,7 @@ export interface BatchSessionSubmit {
     <app-modal-shell
       title="Log Batch Session"
       [subtitle]="project().name"
-      maxWidth="390px"
+      maxWidth="400px"
       [zIndex]="62"
       (closed)="closed.emit()"
     >
@@ -38,29 +39,77 @@ export interface BatchSessionSubmit {
         </div>
       } @else {
         <div class="row-grid">
-          <label class="field">
-            <span>From Row (1–{{ project().height }})</span>
-            <input
-              type="number"
-              class="text-input"
-              min="1"
-              [max]="project().height"
-              [ngModel]="fromRow()"
-              (ngModelChange)="fromRow.set(+$event || 1)"
-            />
-          </label>
+          <div class="field">
+            <div class="field-head">
+              <span>From</span>
+              @if (lastSessionEnd() !== null) {
+                <button
+                  type="button"
+                  class="mode-chip"
+                  [class.active]="fromMode() === 'last'"
+                  (click)="toggleFromLast()"
+                >
+                  Last
+                </button>
+              }
+            </div>
+            @if (fromMode() === 'last' && lastSessionEnd() !== null) {
+              <button
+                type="button"
+                class="locked-input"
+                (click)="fromMode.set('row')"
+                title="Click to enter a row number instead"
+              >
+                {{ formatStitchPos(lastSessionEnd()!) }}
+              </button>
+            } @else {
+              <input
+                type="number"
+                class="text-input"
+                min="1"
+                [max]="project().height"
+                placeholder="Row #"
+                [ngModel]="fromRow()"
+                (ngModelChange)="onFromRowInput($event)"
+              />
+            }
+          </div>
 
-          <label class="field">
-            <span>To Row (1–{{ project().height }})</span>
-            <input
-              type="number"
-              class="text-input"
-              min="1"
-              [max]="project().height"
-              [ngModel]="toRow()"
-              (ngModelChange)="toRow.set(+$event || 1)"
-            />
-          </label>
+          <div class="field">
+            <div class="field-head">
+              <span>To</span>
+              @if (project().completedCount > 0) {
+                <button
+                  type="button"
+                  class="mode-chip"
+                  [class.active]="toMode() === 'current'"
+                  (click)="toggleToCurrent()"
+                >
+                  Current
+                </button>
+              }
+            </div>
+            @if (toMode() === 'current' && project().completedCount > 0) {
+              <button
+                type="button"
+                class="locked-input"
+                (click)="toMode.set('row')"
+                title="Click to enter a row number instead"
+              >
+                {{ formatStitchPos(project().completedCount) }}
+              </button>
+            } @else {
+              <input
+                type="number"
+                class="text-input"
+                min="1"
+                [max]="project().height"
+                placeholder="Row #"
+                [ngModel]="toRow()"
+                (ngModelChange)="onToRowInput($event)"
+              />
+            }
+          </div>
         </div>
 
         <div class="preset-summary">
@@ -141,12 +190,44 @@ export interface BatchSessionSubmit {
     .field {
       display: flex;
       flex-direction: column;
-      gap: 4px;
+      gap: 5px;
       font-size: 0.74rem;
       color: #a1a1aa;
+      min-width: 0;
     }
 
-    .text-input {
+    .field-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .mode-chip {
+      background: #18181b;
+      color: #a1a1aa;
+      border: 1px solid #27272a;
+      border-radius: 5px;
+      padding: 1px 6px;
+      font-size: 0.68rem;
+      font-weight: 600;
+      font-family: ui-monospace, monospace;
+      cursor: pointer;
+    }
+
+    .mode-chip:hover {
+      background: #27272a;
+      color: #f4f4f5;
+    }
+
+    .mode-chip.active {
+      background: rgba(74, 222, 128, 0.14);
+      border-color: rgba(74, 222, 128, 0.45);
+      color: #86efac;
+    }
+
+    .text-input,
+    .locked-input {
       background: #0d0d0f;
       color: #f4f4f5;
       border: 1px solid #27272a;
@@ -155,6 +236,21 @@ export interface BatchSessionSubmit {
       font-size: 0.82rem;
       font-family: ui-monospace, monospace;
       min-width: 0;
+      height: 34px;
+      text-align: left;
+    }
+
+    .locked-input {
+      border-color: rgba(74, 222, 128, 0.35);
+      color: #86efac;
+      cursor: pointer;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .locked-input:hover {
+      background: #18181b;
     }
 
     .hint-line {
@@ -185,28 +281,48 @@ export interface BatchSessionSubmit {
   `,
 })
 export class BatchSessionModalComponent {
+  private readonly sessionStore = inject(SessionStoreService);
+
   readonly project = input.required<TapestryProject>();
   /** Pre-selected exact stitch range from canvas Point A -> Point B, or null for row picker. */
   readonly presetRange = input<{ startIndex: number; endIndex: number } | null>(null);
   readonly closed = output<void>();
   readonly submitted = output<BatchSessionSubmit>();
 
+  readonly fromMode = signal<'row' | 'last'>('row');
+  readonly toMode = signal<'row' | 'current'>('current');
   readonly fromRow = signal(1);
   readonly toRow = signal(1);
   readonly dateStr = signal(toLocalDateString());
   readonly durationMin = signal<number | null>(null);
 
+  /** Exact stitch index where the most recent logged session for this project ended. */
+  readonly lastSessionEnd = computed<number | null>(() => {
+    const sessions = this.sessionStore.getProjectSessions(this.project().id);
+    if (sessions.length === 0) return null;
+    const latest = sessions[0];
+    return latest.endCompletedCount > 0 ? latest.endCompletedCount : null;
+  });
+
   constructor() {
     effect(() => {
       const proj = this.project();
       const preset = this.presetRange();
+      const lastEnd = this.lastSessionEnd();
+
       if (!preset) {
         const currRow = Math.max(
           1,
-          Math.min(proj.height, Math.floor(proj.completedCount / proj.width) + 1),
+          Math.min(proj.height, Math.floor(Math.max(0, proj.completedCount - 1) / proj.width) + 1),
         );
-        this.fromRow.set(Math.max(1, currRow - 4));
+        const useCurrent = proj.completedCount > 0;
+        const useLast = lastEnd !== null && lastEnd < proj.completedCount;
+
+        this.toMode.set(useCurrent ? 'current' : 'row');
         this.toRow.set(currRow);
+
+        this.fromMode.set(useLast ? 'last' : 'row');
+        this.fromRow.set(Math.max(1, currRow - 4));
       }
       this.dateStr.set(toLocalDateString());
       this.durationMin.set(null);
@@ -222,12 +338,22 @@ export class BatchSessionModalComponent {
       const e = Math.max(s, Math.min(total, Math.max(preset.startIndex, preset.endIndex)));
       return { startIndex: s, endIndex: e };
     }
-    const r1 = Math.max(1, Math.min(proj.height, Math.min(this.fromRow(), this.toRow())));
-    const r2 = Math.max(r1, Math.min(proj.height, Math.max(this.fromRow(), this.toRow())));
-    return {
-      startIndex: (r1 - 1) * proj.width,
-      endIndex: Math.min(total, r2 * proj.width),
-    };
+
+    const lastEnd = this.lastSessionEnd();
+    const startIndex =
+      this.fromMode() === 'last' && lastEnd !== null
+        ? Math.max(0, Math.min(total, lastEnd))
+        : (Math.max(1, Math.min(proj.height, this.fromRow())) - 1) * proj.width;
+
+    const endIndex =
+      this.toMode() === 'current' && proj.completedCount > 0
+        ? Math.max(0, Math.min(total, proj.completedCount))
+        : Math.min(total, Math.max(1, Math.min(proj.height, this.toRow())) * proj.width);
+
+    if (endIndex <= startIndex) {
+      return { startIndex, endIndex: startIndex };
+    }
+    return { startIndex, endIndex };
   });
 
   readonly computedCount = computed(() => {
@@ -253,6 +379,32 @@ export class BatchSessionModalComponent {
     const w = this.project().width;
     return `R${Math.floor(Math.max(0, r.endIndex - 1) / w) + 1}`;
   });
+
+  toggleFromLast(): void {
+    this.fromMode.update((m) => (m === 'last' ? 'row' : 'last'));
+  }
+
+  toggleToCurrent(): void {
+    this.toMode.update((m) => (m === 'current' ? 'row' : 'current'));
+  }
+
+  onFromRowInput(val: number): void {
+    this.fromMode.set('row');
+    this.fromRow.set(+val || 1);
+  }
+
+  onToRowInput(val: number): void {
+    this.toMode.set('row');
+    this.toRow.set(+val || 1);
+  }
+
+  formatStitchPos(linearCount: number): string {
+    const w = this.project().width;
+    if (linearCount <= 0) return 'R1 · 0';
+    const row = Math.floor((linearCount - 1) / w) + 1;
+    const colInRow = ((linearCount - 1) % w) + 1;
+    return colInRow === w ? `R${row} (end)` : `R${row} · ${colInRow}/${w}`;
+  }
 
   onSubmit(): void {
     const r = this.resolvedRange();
