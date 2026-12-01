@@ -75,7 +75,7 @@ import { SectionEngineService } from '../../services/section-engine.service';
           <div
             class="big-swatch"
             [style.background]="color.hex"
-            [style.color]="isLightHex(color.hex) ? '#18181b' : '#ffffff'"
+            [style.color]="isLightHex(color.hex) ? '#24201d' : '#ffffff'"
           >
             {{ color.symbol }}
           </div>
@@ -101,7 +101,7 @@ import { SectionEngineService } from '../../services/section-engine.service';
                   <span
                     class="next-dot"
                     [style.background]="nc.hex"
-                    [style.color]="isLightHex(nc.hex) ? '#18181b' : '#ffffff'"
+                    [style.color]="isLightHex(nc.hex) ? '#24201d' : '#ffffff'"
                   >
                     {{ nc.symbol }}
                   </span>
@@ -149,7 +149,7 @@ import { SectionEngineService } from '../../services/section-engine.service';
                   class="under-seg"
                   [style.flex-grow]="u.count"
                   [style.background]="u.color.hex"
-                  [style.color]="isLightHex(u.color.hex) ? '#18181b' : '#ffffff'"
+                  [style.color]="isLightHex(u.color.hex) ? '#24201d' : '#ffffff'"
                   [title]="'Below: ' + u.count + ' × ' + u.color.name"
                 >
                   <span>{{ u.count }}</span>
@@ -207,8 +207,8 @@ import { SectionEngineService } from '../../services/section-engine.service';
   styles: `
     .active-card {
       position: relative;
-      background: #141416;
-      border: 1px solid #3f3f46;
+      background: #1c1917;
+      border: 1px solid #443c35;
       border-radius: 12px;
       padding: 12px;
       display: flex;
@@ -230,7 +230,7 @@ import { SectionEngineService } from '../../services/section-engine.service';
       gap: 5px;
       font-size: 0.76rem;
       font-family: ui-monospace, monospace;
-      color: #a1a1aa;
+      color: #a89f94;
       flex-wrap: wrap;
     }
 
@@ -247,16 +247,16 @@ import { SectionEngineService } from '../../services/section-engine.service';
       gap: 4px;
       font-size: 0.72rem;
       font-family: ui-monospace, monospace;
-      color: #a1a1aa;
-      background: #18181b;
-      border: 1px solid #27272a;
+      color: #a89f94;
+      background: #24201d;
+      border: 1px solid #2e2925;
       border-radius: 6px;
       padding: 2px 6px;
     }
 
     .carry-badge.drop {
-      color: #f87171;
-      border-color: rgba(248, 113, 113, 0.35);
+      color: #c96b6b;
+      border-color: rgba(201, 107, 107, 0.35);
     }
 
     .active-main {
@@ -287,7 +287,7 @@ import { SectionEngineService } from '../../services/section-engine.service';
       font-size: 1.55rem;
       font-weight: 700;
       line-height: 1.1;
-      color: #f4f4f5;
+      color: #f2ede7;
       display: flex;
       align-items: baseline;
       gap: 6px;
@@ -296,13 +296,13 @@ import { SectionEngineService } from '../../services/section-engine.service';
     .len-badge {
       font-size: 0.74rem;
       font-weight: 500;
-      color: #a1a1aa;
+      color: #a89f94;
       font-family: ui-monospace, monospace;
     }
 
     .color-name {
       font-size: 0.84rem;
-      color: #a1a1aa;
+      color: #a89f94;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -320,8 +320,8 @@ import { SectionEngineService } from '../../services/section-engine.service';
       display: inline-flex;
       align-items: center;
       gap: 5px;
-      background: #18181b;
-      border: 1px solid #27272a;
+      background: #24201d;
+      border: 1px solid #2e2925;
       border-radius: 7px;
       padding: 3px 7px 3px 4px;
       min-width: 54px;
@@ -344,13 +344,13 @@ import { SectionEngineService } from '../../services/section-engine.service';
       font-size: 0.78rem;
       font-weight: 700;
       font-family: ui-monospace, monospace;
-      color: #e4e4e7;
+      color: #e7e1da;
     }
 
     .turn-icon {
       width: 11px;
       height: 11px;
-      color: #71717a;
+      color: #787067;
       flex-shrink: 0;
     }
 
@@ -362,9 +362,9 @@ import { SectionEngineService } from '../../services/section-engine.service';
 
     .step-btn {
       flex: 1;
-      background: #18181b;
-      color: #e4e4e7;
-      border: 1px solid #27272a;
+      background: #24201d;
+      color: #e7e1da;
+      border: 1px solid #2e2925;
       border-radius: 6px;
       padding: 4px 8px;
       font-size: 0.72rem;
@@ -374,17 +374,17 @@ import { SectionEngineService } from '../../services/section-engine.service';
     }
 
     .step-btn:hover {
-      background: #27272a;
+      background: #2e2925;
     }
 
     .under-wrap {
       display: flex;
       flex-direction: column;
       gap: 2px;
-      border: 1px solid #27272a;
+      border: 1px solid #2e2925;
       border-radius: 6px;
       overflow: hidden;
-      background: #0d0d0f;
+      background: #141210;
     }
 
     .under-current-bar {
@@ -421,8 +421,8 @@ import { SectionEngineService } from '../../services/section-engine.service';
     .complete-btn {
       flex: 1;
       height: 44px;
-      background: #f4f4f5;
-      color: #09090b;
+      background: #f2ede7;
+      color: #100e0d;
       border: none;
       border-radius: 9px;
       display: flex;
@@ -432,15 +432,15 @@ import { SectionEngineService } from '../../services/section-engine.service';
     }
 
     .complete-btn:hover {
-      background: #e4e4e7;
+      background: #e7e1da;
     }
 
     .undo-btn {
       width: 48px;
       height: 44px;
-      background: #18181b;
-      color: #e4e4e7;
-      border: 1px solid #27272a;
+      background: #24201d;
+      color: #e7e1da;
+      border: 1px solid #2e2925;
       border-radius: 9px;
       display: flex;
       align-items: center;
@@ -450,7 +450,7 @@ import { SectionEngineService } from '../../services/section-engine.service';
     }
 
     .undo-btn:hover:not(:disabled) {
-      background: #27272a;
+      background: #2e2925;
     }
 
     .undo-btn:disabled {
@@ -465,8 +465,8 @@ import { SectionEngineService } from '../../services/section-engine.service';
     }
 
     .done-card {
-      background: #141416;
-      border: 1px solid #27272a;
+      background: #1c1917;
+      border: 1px solid #2e2925;
       border-radius: 10px;
       padding: 20px;
       text-align: center;
@@ -479,7 +479,7 @@ import { SectionEngineService } from '../../services/section-engine.service';
     .done-icon {
       width: 30px;
       height: 30px;
-      color: #4ade80;
+      color: #c98a5b;
     }
 
     .done-card h3 {
@@ -496,15 +496,15 @@ import { SectionEngineService } from '../../services/section-engine.service';
     }
 
     .game-tag.boss {
-      background: rgba(250, 204, 21, 0.14);
-      border: 1px solid rgba(250, 204, 21, 0.4);
-      color: #fde047;
+      background: rgba(212, 180, 131, 0.14);
+      border: 1px solid rgba(212, 180, 131, 0.4);
+      color: #d4b483;
     }
 
     .game-tag.chain {
-      background: rgba(74, 222, 128, 0.14);
-      border: 1px solid rgba(74, 222, 128, 0.4);
-      color: #86efac;
+      background: rgba(201, 138, 91, 0.14);
+      border: 1px solid rgba(201, 138, 91, 0.4);
+      color: #d9a679;
     }
 
     .xp-pop {
@@ -518,13 +518,13 @@ import { SectionEngineService } from '../../services/section-engine.service';
       font-family: ui-monospace, monospace;
       font-size: 0.78rem;
       font-weight: 700;
-      color: #4ade80;
+      color: #c98a5b;
       z-index: 10;
       animation: xpFloat 0.9s cubic-bezier(0.22, 1, 0.36, 1) forwards;
     }
 
     .xp-pop.major {
-      color: #fde047;
+      color: #d4b483;
       font-size: 0.84rem;
     }
 
@@ -532,9 +532,9 @@ import { SectionEngineService } from '../../services/section-engine.service';
       font-size: 0.64rem;
       padding: 1px 5px;
       border-radius: 4px;
-      background: #18181b;
-      border: 1px solid #3f3f46;
-      color: #f4f4f5;
+      background: #24201d;
+      border: 1px solid #443c35;
+      color: #f2ede7;
     }
 
     @keyframes xpFloat {
@@ -635,7 +635,7 @@ export class ActiveSectionCardComponent {
       this.project().colors[index] ?? {
         id: 'unknown',
         symbol: '?',
-        hex: '#a1a1aa',
+        hex: '#a89f94',
         name: 'Unknown',
       }
     );

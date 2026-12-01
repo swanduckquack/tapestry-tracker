@@ -56,14 +56,14 @@ import { ChangeDetectionStrategy, Component, input, output } from '@angular/core
     }
 
     .modal-card {
-      background: #141416;
-      border: 1px solid #27272a;
+      background: #1c1917;
+      border: 1px solid #2e2925;
       border-radius: 12px;
       width: 100%;
       max-height: 90dvh;
       display: flex;
       flex-direction: column;
-      color: #f4f4f5;
+      color: #f2ede7;
       box-shadow: 0 20px 44px rgba(0, 0, 0, 0.55);
       overflow: hidden;
     }
@@ -74,7 +74,7 @@ import { ChangeDetectionStrategy, Component, input, output } from '@angular/core
       align-items: flex-start;
       gap: 10px;
       padding: 14px 18px;
-      border-bottom: 1px solid #27272a;
+      border-bottom: 1px solid #2e2925;
       flex-shrink: 0;
     }
 
@@ -101,13 +101,13 @@ import { ChangeDetectionStrategy, Component, input, output } from '@angular/core
     .subtitle {
       margin: 3px 0 0;
       font-size: 0.8rem;
-      color: #a1a1aa;
+      color: #a89f94;
     }
 
     .close-x {
       background: transparent;
       border: none;
-      color: #a1a1aa;
+      color: #a89f94;
       cursor: pointer;
       padding: 4px;
       border-radius: 6px;
@@ -115,8 +115,8 @@ import { ChangeDetectionStrategy, Component, input, output } from '@angular/core
     }
 
     .close-x:hover {
-      background: #27272a;
-      color: #f4f4f5;
+      background: #2e2925;
+      color: #f2ede7;
     }
 
     .icon {

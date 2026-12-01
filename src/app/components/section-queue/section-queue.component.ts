@@ -56,9 +56,9 @@ import { RowProgressStripComponent } from './row-progress-strip.component';
         >
           <svg class="tab-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
             <path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11" stroke-linecap="round" />
-            <circle cx="5.5" cy="4.5" r="1.4" fill="#141416" />
-            <circle cx="10.5" cy="8" r="1.4" fill="#141416" />
-            <circle cx="6.5" cy="11.5" r="1.4" fill="#141416" />
+            <circle cx="5.5" cy="4.5" r="1.4" fill="#1c1917" />
+            <circle cx="10.5" cy="8" r="1.4" fill="#1c1917" />
+            <circle cx="6.5" cy="11.5" r="1.4" fill="#1c1917" />
           </svg>
         </button>
       </div>
@@ -73,7 +73,7 @@ import { RowProgressStripComponent } from './row-progress-strip.component';
                   <div
                     class="mini-swatch"
                     [style.background]="c.hex"
-                    [style.color]="isLightHex(c.hex) ? '#18181b' : '#ffffff'"
+                    [style.color]="isLightHex(c.hex) ? '#24201d' : '#ffffff'"
                   >
                     {{ c.symbol }}
                   </div>
@@ -135,9 +135,9 @@ import { RowProgressStripComponent } from './row-progress-strip.component';
 
     .tab-btn {
       height: 32px;
-      background: #141416;
-      color: #a1a1aa;
-      border: 1px solid #27272a;
+      background: #1c1917;
+      color: #a89f94;
+      border: 1px solid #2e2925;
       border-radius: 8px;
       display: inline-flex;
       align-items: center;
@@ -149,14 +149,14 @@ import { RowProgressStripComponent } from './row-progress-strip.component';
     }
 
     .tab-btn:hover {
-      background: #18181b;
-      color: #e4e4e7;
+      background: #24201d;
+      color: #e7e1da;
     }
 
     .tab-btn.active {
-      background: #27272a;
-      border-color: #3f3f46;
-      color: #f4f4f5;
+      background: #2e2925;
+      border-color: #443c35;
+      color: #f2ede7;
     }
 
     .tab-icon {
@@ -186,8 +186,8 @@ import { RowProgressStripComponent } from './row-progress-strip.component';
       display: flex;
       align-items: center;
       gap: 10px;
-      background: #141416;
-      border: 1px solid #27272a;
+      background: #1c1917;
+      border: 1px solid #2e2925;
       border-radius: 9px;
       padding: 8px 10px;
     }
@@ -215,11 +215,11 @@ import { RowProgressStripComponent } from './row-progress-strip.component';
       align-items: baseline;
       gap: 6px;
       font-size: 0.86rem;
-      color: #f4f4f5;
+      color: #f2ede7;
     }
 
     .next-color {
-      color: #a1a1aa;
+      color: #a89f94;
       font-size: 0.8rem;
       white-space: nowrap;
       overflow: hidden;
@@ -228,7 +228,7 @@ import { RowProgressStripComponent } from './row-progress-strip.component';
 
     .next-meta {
       font-size: 0.72rem;
-      color: #71717a;
+      color: #787067;
       font-family: ui-monospace, monospace;
       margin-top: 1px;
     }
@@ -294,7 +294,7 @@ export class SectionQueueComponent {
       this.project().colors[index] ?? {
         id: 'unknown',
         symbol: '?',
-        hex: '#a1a1aa',
+        hex: '#a89f94',
         name: 'Unknown',
       }
     );

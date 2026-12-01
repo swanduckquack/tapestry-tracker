@@ -173,8 +173,8 @@ import { SupabaseService } from '../../services/supabase.service';
       gap: 10px;
       padding: 6px 12px;
       height: 46px;
-      background: #141416;
-      border-bottom: 1px solid #27272a;
+      background: #1c1917;
+      border-bottom: 1px solid #2e2925;
       flex-shrink: 0;
     }
 
@@ -187,13 +187,13 @@ import { SupabaseService } from '../../services/supabase.service';
       font-weight: 600;
       font-size: 0.92rem;
       letter-spacing: -0.01em;
-      color: #f4f4f5;
+      color: #f2ede7;
     }
 
     .brand-icon {
       width: 18px;
       height: 18px;
-      color: #f4f4f5;
+      color: #f2ede7;
       flex-shrink: 0;
     }
 
@@ -212,9 +212,9 @@ import { SupabaseService } from '../../services/supabase.service';
     }
 
     .project-select {
-      background: #18181b;
-      color: #f4f4f5;
-      border: 1px solid #27272a;
+      background: #24201d;
+      color: #f2ede7;
+      border: 1px solid #2e2925;
       border-radius: 7px;
       padding: 5px 9px;
       font-size: 0.8rem;
@@ -224,9 +224,9 @@ import { SupabaseService } from '../../services/supabase.service';
 
     .icon-btn {
       position: relative;
-      background: #18181b;
-      color: #e4e4e7;
-      border: 1px solid #27272a;
+      background: #24201d;
+      color: #e7e1da;
+      border: 1px solid #2e2925;
       border-radius: 7px;
       height: 32px;
       min-width: 32px;
@@ -241,33 +241,33 @@ import { SupabaseService } from '../../services/supabase.service';
     }
 
     .icon-btn:hover {
-      background: #27272a;
+      background: #2e2925;
     }
 
     .icon-btn.primary {
-      background: #f4f4f5;
-      border-color: #f4f4f5;
-      color: #09090b;
+      background: #f2ede7;
+      border-color: #f2ede7;
+      color: #100e0d;
     }
 
     .icon-btn.primary:hover {
-      background: #e4e4e7;
+      background: #e7e1da;
     }
 
     .count-badge {
       font-size: 0.72rem;
-      color: #a1a1aa;
+      color: #a89f94;
     }
 
     .sync-dot {
       width: 7px;
       height: 7px;
       border-radius: 50%;
-      background: #a1a1aa;
+      background: #a89f94;
     }
 
     .sync-dot.synced {
-      background: #16a34a;
+      background: #8fa889;
     }
 
     .sync-dot.syncing {
@@ -282,15 +282,15 @@ import { SupabaseService } from '../../services/supabase.service';
       display: inline-flex;
       align-items: center;
       height: 32px;
-      background: rgba(74, 222, 128, 0.1);
-      border: 1px solid rgba(74, 222, 128, 0.35);
+      background: rgba(201, 138, 91, 0.1);
+      border: 1px solid rgba(201, 138, 91, 0.35);
       border-radius: 7px;
       overflow: hidden;
     }
 
     .session-pill.paused {
-      background: rgba(245, 158, 11, 0.1);
-      border-color: rgba(245, 158, 11, 0.35);
+      background: rgba(199, 154, 82, 0.1);
+      border-color: rgba(199, 154, 82, 0.35);
     }
 
     .session-pill-btn {
@@ -301,7 +301,7 @@ import { SupabaseService } from '../../services/supabase.service';
       padding: 0 8px;
       background: transparent;
       border: none;
-      color: #f4f4f5;
+      color: #f2ede7;
       font-size: 0.74rem;
       font-weight: 600;
       font-family: ui-monospace, monospace;
@@ -316,24 +316,24 @@ import { SupabaseService } from '../../services/supabase.service';
       width: 7px;
       height: 7px;
       border-radius: 50%;
-      background: #4ade80;
+      background: #c98a5b;
       flex-shrink: 0;
     }
 
     .session-dot.paused {
-      background: #f59e0b;
+      background: #c79a52;
     }
 
     .session-clock {
-      color: #e4e4e7;
+      color: #e7e1da;
     }
 
     .session-st {
-      color: #86efac;
+      color: #d9a679;
     }
 
     .session-pill.paused .session-st {
-      color: #fcd34d;
+      color: #d9b97e;
     }
 
     .session-end-btn {
@@ -345,12 +345,12 @@ import { SupabaseService } from '../../services/supabase.service';
       background: rgba(255, 255, 255, 0.04);
       border: none;
       border-left: 1px solid rgba(255, 255, 255, 0.1);
-      color: #f87171;
+      color: #c96b6b;
       cursor: pointer;
     }
 
     .session-end-btn:hover {
-      background: rgba(248, 113, 113, 0.18);
+      background: rgba(201, 107, 107, 0.18);
     }
 
     .stop-icon {
@@ -374,13 +374,13 @@ import { SupabaseService } from '../../services/supabase.service';
 
     .mini-ring-bg {
       fill: none;
-      stroke: #27272a;
+      stroke: #2e2925;
       stroke-width: 2.4;
     }
 
     .mini-ring-fg {
       fill: none;
-      stroke: #4ade80;
+      stroke: #c98a5b;
       stroke-width: 2.4;
       stroke-linecap: round;
       transition: stroke-dashoffset 0.25s ease;
@@ -388,16 +388,16 @@ import { SupabaseService } from '../../services/supabase.service';
 
     .xp-lvl {
       font-size: 0.72rem;
-      color: #f4f4f5;
+      color: #f2ede7;
     }
 
     .xp-mult {
       font-size: 0.7rem;
-      color: #4ade80;
+      color: #c98a5b;
     }
 
     .muted-btn {
-      color: #71717a;
+      color: #787067;
     }
 
     @media (max-width: 960px) and (orientation: portrait), (max-width: 600px) {

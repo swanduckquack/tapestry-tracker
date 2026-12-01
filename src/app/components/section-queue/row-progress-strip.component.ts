@@ -40,7 +40,7 @@ import { SectionEngineService } from '../../services/section-engine.service';
                   <span
                     class="yarn-dot"
                     [style.background]="t.color.hex"
-                    [style.color]="isLightHex(t.color.hex) ? '#18181b' : '#ffffff'"
+                    [style.color]="isLightHex(t.color.hex) ? '#24201d' : '#ffffff'"
                   >
                     {{ t.color.symbol }}
                   </span>
@@ -76,8 +76,8 @@ import { SectionEngineService } from '../../services/section-engine.service';
   `,
   styles: `
     .progress-card {
-      background: #141416;
-      border: 1px solid #27272a;
+      background: #1c1917;
+      border: 1px solid #2e2925;
       border-radius: 10px;
       padding: 9px 11px;
       flex-shrink: 0;
@@ -103,13 +103,13 @@ import { SectionEngineService } from '../../services/section-engine.service';
     .progress-pct {
       font-size: 0.92rem;
       font-weight: 700;
-      color: #f4f4f5;
+      color: #f2ede7;
       font-family: ui-monospace, monospace;
     }
 
     .progress-counts {
       font-size: 0.74rem;
-      color: #a1a1aa;
+      color: #a89f94;
       font-family: ui-monospace, monospace;
     }
 
@@ -117,13 +117,13 @@ import { SectionEngineService } from '../../services/section-engine.service';
       display: inline-flex;
       align-items: center;
       gap: 4px;
-      background: #18181b;
-      border: 1px solid #27272a;
+      background: #24201d;
+      border: 1px solid #2e2925;
       border-radius: 6px;
       padding: 2px 7px;
       font-size: 0.74rem;
       font-weight: 600;
-      color: #e4e4e7;
+      color: #e7e1da;
       font-family: ui-monospace, monospace;
       flex-shrink: 0;
     }
@@ -136,21 +136,21 @@ import { SectionEngineService } from '../../services/section-engine.service';
 
     .progress-track {
       height: 5px;
-      background: #27272a;
+      background: #2e2925;
       border-radius: 999px;
       overflow: hidden;
     }
 
     .progress-fill {
       height: 100%;
-      background: #f4f4f5;
+      background: #f2ede7;
       transition: width 0.2s ease;
     }
 
     .strip-wrap {
       margin-top: 8px;
       padding-top: 7px;
-      border-top: 1px solid #27272a;
+      border-top: 1px solid #2e2925;
       display: flex;
       flex-direction: column;
       gap: 5px;
@@ -177,9 +177,9 @@ import { SectionEngineService } from '../../services/section-engine.service';
       gap: 3px;
       font-size: 0.7rem;
       font-family: ui-monospace, monospace;
-      color: #d4d4d8;
-      background: #18181b;
-      border: 1px solid #27272a;
+      color: #d6cfc7;
+      background: #24201d;
+      border: 1px solid #2e2925;
       border-radius: 5px;
       padding: 1px 5px 1px 3px;
     }
@@ -196,14 +196,14 @@ import { SectionEngineService } from '../../services/section-engine.service';
     }
 
     .len-hint {
-      color: #71717a;
+      color: #787067;
       font-size: 0.66rem;
     }
 
     .rem-count {
       font-size: 0.7rem;
       font-family: ui-monospace, monospace;
-      color: #71717a;
+      color: #787067;
       flex-shrink: 0;
     }
 
@@ -212,8 +212,8 @@ import { SectionEngineService } from '../../services/section-engine.service';
       height: 14px;
       border-radius: 5px;
       overflow: hidden;
-      border: 1px solid #27272a;
-      background: #0d0d0f;
+      border: 1px solid #2e2925;
+      background: #141210;
     }
 
     .yarn-strip.rtl {
@@ -235,7 +235,7 @@ import { SectionEngineService } from '../../services/section-engine.service';
 
     .strip-readout {
       font-size: 0.72rem;
-      color: #a1a1aa;
+      color: #a89f94;
       font-family: ui-monospace, monospace;
     }
 

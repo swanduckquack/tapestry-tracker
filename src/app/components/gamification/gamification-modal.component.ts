@@ -234,9 +234,9 @@ import { ModalShellComponent } from '../shared/modal-shell.component';
       width: 28px;
       height: 28px;
       border-radius: 7px;
-      background: #18181b;
-      border: 1px solid #27272a;
-      color: #71717a;
+      background: #24201d;
+      border: 1px solid #2e2925;
+      color: #787067;
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -245,13 +245,13 @@ import { ModalShellComponent } from '../shared/modal-shell.component';
     }
 
     .hdr-icon-btn:hover {
-      background: #27272a;
-      color: #e4e4e7;
+      background: #2e2925;
+      color: #e7e1da;
     }
 
     .hdr-icon-btn.active {
-      color: #4ade80;
-      border-color: rgba(74, 222, 128, 0.35);
+      color: #c98a5b;
+      border-color: rgba(201, 138, 91, 0.35);
     }
 
     .hdr-icon {
@@ -264,8 +264,8 @@ import { ModalShellComponent } from '../shared/modal-shell.component';
       width: 34px;
       height: 20px;
       border-radius: 999px;
-      background: #27272a;
-      border: 1px solid #3f3f46;
+      background: #2e2925;
+      border: 1px solid #443c35;
       padding: 2px;
       cursor: pointer;
       display: inline-flex;
@@ -274,21 +274,21 @@ import { ModalShellComponent } from '../shared/modal-shell.component';
     }
 
     .switch-btn.on {
-      background: rgba(74, 222, 128, 0.25);
-      border-color: rgba(74, 222, 128, 0.5);
+      background: rgba(201, 138, 91, 0.25);
+      border-color: rgba(201, 138, 91, 0.5);
     }
 
     .switch-thumb {
       width: 14px;
       height: 14px;
       border-radius: 50%;
-      background: #a1a1aa;
+      background: #a89f94;
       transition: transform 0.15s ease, background 0.15s ease;
     }
 
     .switch-btn.on .switch-thumb {
       transform: translateX(14px);
-      background: #4ade80;
+      background: #c98a5b;
     }
 
     .block {
@@ -296,7 +296,7 @@ import { ModalShellComponent } from '../shared/modal-shell.component';
       flex-direction: column;
       gap: 8px;
       padding-bottom: 14px;
-      border-bottom: 1px solid #222226;
+      border-bottom: 1px solid #2b2622;
     }
 
     .xp-head {
@@ -308,13 +308,13 @@ import { ModalShellComponent } from '../shared/modal-shell.component';
     .mono-main {
       font-size: 0.84rem;
       font-weight: 600;
-      color: #f4f4f5;
+      color: #f2ede7;
       font-family: ui-monospace, monospace;
     }
 
     .mono-dim {
       font-size: 0.74rem;
-      color: #71717a;
+      color: #787067;
       font-family: ui-monospace, monospace;
       font-weight: 500;
     }
@@ -323,24 +323,24 @@ import { ModalShellComponent } from '../shared/modal-shell.component';
       font-size: 0.82rem;
       font-weight: 700;
       font-family: ui-monospace, monospace;
-      color: #a1a1aa;
+      color: #a89f94;
     }
 
     .mult-total.boosted {
-      color: #4ade80;
+      color: #c98a5b;
     }
 
     .xp-track {
       width: 100%;
       height: 6px;
-      background: #27272a;
+      background: #2e2925;
       border-radius: 999px;
       overflow: hidden;
     }
 
     .xp-fill {
       height: 100%;
-      background: #4ade80;
+      background: #c98a5b;
       border-radius: 999px;
       transition: width 0.25s ease;
     }
@@ -351,19 +351,19 @@ import { ModalShellComponent } from '../shared/modal-shell.component';
       gap: 6px;
       font-size: 0.72rem;
       font-family: ui-monospace, monospace;
-      color: #71717a;
+      color: #787067;
     }
 
     .mult-item.active {
-      color: #86efac;
+      color: #d9a679;
     }
 
     .mult-item.boss {
-      color: #fde047;
+      color: #d4b483;
     }
 
     .sep {
-      color: #3f3f46;
+      color: #443c35;
     }
 
     .goal-row {
@@ -388,13 +388,13 @@ import { ModalShellComponent } from '../shared/modal-shell.component';
 
     .ring-bg {
       fill: none;
-      stroke: #27272a;
+      stroke: #2e2925;
       stroke-width: 4;
     }
 
     .ring-fg {
       fill: none;
-      stroke: #4ade80;
+      stroke: #c98a5b;
       stroke-width: 4;
       stroke-linecap: round;
       transition: stroke-dashoffset 0.3s ease;
@@ -412,13 +412,13 @@ import { ModalShellComponent } from '../shared/modal-shell.component';
       gap: 5px;
       font-size: 0.84rem;
       font-weight: 600;
-      color: #f4f4f5;
+      color: #f2ede7;
     }
 
     .check-icon {
       width: 14px;
       height: 14px;
-      color: #4ade80;
+      color: #c98a5b;
       display: block;
       flex-shrink: 0;
     }
@@ -433,8 +433,8 @@ import { ModalShellComponent } from '../shared/modal-shell.component';
     .segmented {
       display: inline-flex;
       align-self: flex-start;
-      background: #0d0d0f;
-      border: 1px solid #27272a;
+      background: #141210;
+      border: 1px solid #2e2925;
       border-radius: 7px;
       padding: 2px;
       gap: 2px;
@@ -443,7 +443,7 @@ import { ModalShellComponent } from '../shared/modal-shell.component';
     .seg-btn {
       background: transparent;
       border: none;
-      color: #a1a1aa;
+      color: #a89f94;
       font-size: 0.74rem;
       font-weight: 600;
       padding: 4px 10px;
@@ -452,8 +452,8 @@ import { ModalShellComponent } from '../shared/modal-shell.component';
     }
 
     .seg-btn.active {
-      background: #27272a;
-      color: #f4f4f5;
+      background: #2e2925;
+      color: #f2ede7;
     }
 
     .preset-row {
@@ -464,9 +464,9 @@ import { ModalShellComponent } from '../shared/modal-shell.component';
     }
 
     .chip {
-      background: #18181b;
-      color: #d4d4d8;
-      border: 1px solid #27272a;
+      background: #24201d;
+      color: #d6cfc7;
+      border: 1px solid #2e2925;
       border-radius: 6px;
       height: 26px;
       padding: 0 9px;
@@ -477,21 +477,21 @@ import { ModalShellComponent } from '../shared/modal-shell.component';
     }
 
     .chip:hover {
-      background: #27272a;
+      background: #2e2925;
     }
 
     .chip.active {
-      background: #f4f4f5;
-      border-color: #f4f4f5;
-      color: #09090b;
+      background: #f2ede7;
+      border-color: #f2ede7;
+      color: #100e0d;
     }
 
     .custom-input {
       width: 72px;
       height: 26px;
-      background: #0d0d0f;
-      color: #f4f4f5;
-      border: 1px solid #27272a;
+      background: #141210;
+      color: #f2ede7;
+      border: 1px solid #2e2925;
       border-radius: 6px;
       padding: 0 7px;
       font-size: 0.74rem;
@@ -508,7 +508,7 @@ import { ModalShellComponent } from '../shared/modal-shell.component';
       align-items: center;
       gap: 10px;
       padding: 9px 0;
-      border-bottom: 1px solid #1f1f23;
+      border-bottom: 1px solid #292420;
     }
 
     .quest-item:last-child {
@@ -523,12 +523,12 @@ import { ModalShellComponent } from '../shared/modal-shell.component';
     .quest-icon {
       width: 16px;
       height: 16px;
-      color: #71717a;
+      color: #787067;
       flex-shrink: 0;
     }
 
     .quest-item.done .quest-icon {
-      color: #4ade80;
+      color: #c98a5b;
     }
 
     .quest-mid {
@@ -549,24 +549,24 @@ import { ModalShellComponent } from '../shared/modal-shell.component';
     .quest-title {
       font-size: 0.82rem;
       font-weight: 500;
-      color: #e4e4e7;
+      color: #e7e1da;
     }
 
     .quest-item.done .quest-title {
-      color: #a1a1aa;
+      color: #a89f94;
     }
 
     .quest-track {
       width: 100%;
       height: 4px;
-      background: #27272a;
+      background: #2e2925;
       border-radius: 999px;
       overflow: hidden;
     }
 
     .quest-fill {
       height: 100%;
-      background: #4ade80;
+      background: #c98a5b;
       border-radius: 999px;
       transition: width 0.25s ease;
     }
@@ -582,12 +582,12 @@ import { ModalShellComponent } from '../shared/modal-shell.component';
       font-size: 0.72rem;
       font-weight: 600;
       font-family: ui-monospace, monospace;
-      color: #a1a1aa;
+      color: #a89f94;
     }
 
     .zen-note {
       font-size: 0.82rem;
-      color: #a1a1aa;
+      color: #a89f94;
       line-height: 1.45;
     }
   `,

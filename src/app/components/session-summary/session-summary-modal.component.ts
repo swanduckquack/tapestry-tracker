@@ -255,21 +255,21 @@ import { ModalShellComponent } from '../shared/modal-shell.component';
       border-radius: 999px;
       font-size: 0.74rem;
       font-weight: 600;
-      background: #27272a;
-      border: 1px solid #3f3f46;
-      color: #e4e4e7;
+      background: #2e2925;
+      border: 1px solid #443c35;
+      color: #e7e1da;
     }
 
     .badge.accent {
-      background: rgba(74, 222, 128, 0.13);
-      border-color: rgba(74, 222, 128, 0.35);
-      color: #86efac;
+      background: rgba(201, 138, 91, 0.13);
+      border-color: rgba(201, 138, 91, 0.35);
+      color: #d9a679;
     }
 
     .badge.gold {
-      background: rgba(250, 204, 21, 0.13);
-      border-color: rgba(250, 204, 21, 0.35);
-      color: #fde047;
+      background: rgba(212, 180, 131, 0.13);
+      border-color: rgba(212, 180, 131, 0.35);
+      color: #d4b483;
     }
 
     .badge-icon {
@@ -291,14 +291,14 @@ import { ModalShellComponent } from '../shared/modal-shell.component';
       font-weight: 600;
       text-transform: uppercase;
       letter-spacing: 0.04em;
-      color: #71717a;
+      color: #787067;
       font-family: ui-monospace, monospace;
     }
 
     .segmented {
       display: inline-flex;
-      background: #0d0d0f;
-      border: 1px solid #27272a;
+      background: #141210;
+      border: 1px solid #2e2925;
       border-radius: 8px;
       padding: 2px;
       gap: 2px;
@@ -307,7 +307,7 @@ import { ModalShellComponent } from '../shared/modal-shell.component';
     .seg-btn {
       background: transparent;
       border: none;
-      color: #a1a1aa;
+      color: #a89f94;
       font-size: 0.74rem;
       font-weight: 600;
       padding: 4px 10px;
@@ -316,14 +316,14 @@ import { ModalShellComponent } from '../shared/modal-shell.component';
     }
 
     .seg-btn.active {
-      background: #27272a;
-      color: #f4f4f5;
+      background: #2e2925;
+      color: #f2ede7;
     }
 
     .preview-box {
       position: relative;
-      background: #09090b;
-      border: 1px solid #27272a;
+      background: #100e0d;
+      border: 1px solid #2e2925;
       border-radius: 10px;
       padding: 8px;
       display: flex;
@@ -355,9 +355,9 @@ import { ModalShellComponent } from '../shared/modal-shell.component';
       width: 26px;
       height: 26px;
       border-radius: 6px;
-      background: rgba(20, 20, 22, 0.85);
-      border: 1px solid #3f3f46;
-      color: #e4e4e7;
+      background: rgba(28, 25, 23, 0.85);
+      border: 1px solid #443c35;
+      color: #e7e1da;
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -366,7 +366,7 @@ import { ModalShellComponent } from '../shared/modal-shell.component';
     }
 
     .zoom-btn:hover:not(:disabled) {
-      background: #27272a;
+      background: #2e2925;
     }
 
     .zoom-btn:disabled {
@@ -398,8 +398,8 @@ import { ModalShellComponent } from '../shared/modal-shell.component';
     }
 
     .stat-tile {
-      background: #18181b;
-      border: 1px solid #27272a;
+      background: #24201d;
+      border: 1px solid #2e2925;
       border-radius: 9px;
       padding: 9px 10px;
       display: flex;
@@ -410,7 +410,7 @@ import { ModalShellComponent } from '../shared/modal-shell.component';
     .stat-label {
       font-size: 0.65rem;
       font-weight: 600;
-      color: #71717a;
+      color: #787067;
       font-family: ui-monospace, monospace;
       letter-spacing: 0.03em;
     }
@@ -418,13 +418,13 @@ import { ModalShellComponent } from '../shared/modal-shell.component';
     .stat-value {
       font-size: 1rem;
       font-weight: 700;
-      color: #f4f4f5;
+      color: #f2ede7;
       line-height: 1.2;
     }
 
     .stat-sub {
       font-size: 0.7rem;
-      color: #4ade80;
+      color: #c98a5b;
       font-family: ui-monospace, monospace;
     }
 
@@ -439,29 +439,29 @@ import { ModalShellComponent } from '../shared/modal-shell.component';
       justify-content: space-between;
       align-items: center;
       font-size: 0.76rem;
-      color: #a1a1aa;
+      color: #a89f94;
     }
 
     .progress-meta strong {
-      color: #f4f4f5;
+      color: #f2ede7;
     }
 
     .delta {
-      color: #4ade80;
+      color: #c98a5b;
       font-family: ui-monospace, monospace;
       margin-left: 3px;
     }
 
     .mono-dim {
       font-family: ui-monospace, monospace;
-      color: #71717a;
+      color: #787067;
       font-size: 0.72rem;
     }
 
     .progress-track {
       position: relative;
       height: 8px;
-      background: #27272a;
+      background: #2e2925;
       border-radius: 999px;
       overflow: hidden;
     }
@@ -474,11 +474,11 @@ import { ModalShellComponent } from '../shared/modal-shell.component';
     }
 
     .progress-after {
-      background: #4ade80;
+      background: #c98a5b;
     }
 
     .progress-before {
-      background: #a1a1aa;
+      background: #a89f94;
     }
 
     .actions-bar {
@@ -497,7 +497,7 @@ import { ModalShellComponent } from '../shared/modal-shell.component';
       font-size: 0.82rem;
       font-weight: 600;
       cursor: pointer;
-      border: 1px solid #27272a;
+      border: 1px solid #2e2925;
     }
 
     .btn:disabled {
@@ -507,33 +507,33 @@ import { ModalShellComponent } from '../shared/modal-shell.component';
 
     .btn.primary {
       flex: 1.2;
-      background: #f4f4f5;
-      border-color: #f4f4f5;
-      color: #09090b;
+      background: #f2ede7;
+      border-color: #f2ede7;
+      color: #100e0d;
     }
 
     .btn.primary:hover:not(:disabled) {
-      background: #e4e4e7;
+      background: #e7e1da;
     }
 
     .btn.secondary {
       flex: 1;
-      background: #18181b;
-      color: #f4f4f5;
+      background: #24201d;
+      color: #f2ede7;
     }
 
     .btn.secondary:hover {
-      background: #27272a;
+      background: #2e2925;
     }
 
     .btn.icon-only {
-      background: #18181b;
-      color: #e4e4e7;
+      background: #24201d;
+      color: #e7e1da;
       padding: 9px 11px;
     }
 
     .btn.icon-only:hover {
-      background: #27272a;
+      background: #2e2925;
     }
 
     .btn-icon {
@@ -738,7 +738,7 @@ export class SessionSummaryModalComponent {
     if (!ctx) return;
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = '#09090b';
+    ctx.fillStyle = '#100e0d';
     ctx.fillRect(0, 0, w, h);
 
     if (mode === 'strip') {

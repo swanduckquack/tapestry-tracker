@@ -66,25 +66,25 @@ import { ModalShellComponent } from '../shared/modal-shell.component';
   `,
   styles: `
     .dropzone {
-      border: 1.5px dashed #3f3f46;
+      border: 1.5px dashed #443c35;
       border-radius: 10px;
       padding: 28px 20px;
       text-align: center;
       cursor: pointer;
-      background: #18181b;
+      background: #24201d;
       transition: border-color 0.15s ease, background 0.15s ease;
     }
 
     .dropzone:hover,
     .dropzone.dragging {
-      border-color: #f4f4f5;
-      background: #27272a;
+      border-color: #f2ede7;
+      background: #2e2925;
     }
 
     .drop-icon {
       width: 28px;
       height: 28px;
-      color: #a1a1aa;
+      color: #a89f94;
       margin-bottom: 8px;
     }
 
@@ -95,13 +95,13 @@ import { ModalShellComponent } from '../shared/modal-shell.component';
 
     .drop-sub {
       font-size: 0.8rem;
-      color: #a1a1aa;
+      color: #a89f94;
       margin-top: 3px;
     }
 
     .progress-box {
-      background: #18181b;
-      border: 1px solid #27272a;
+      background: #24201d;
+      border: 1px solid #2e2925;
       border-radius: 10px;
       padding: 16px;
       text-align: center;
@@ -115,21 +115,21 @@ import { ModalShellComponent } from '../shared/modal-shell.component';
 
     .progress-track {
       height: 6px;
-      background: #27272a;
+      background: #2e2925;
       border-radius: 999px;
       overflow: hidden;
     }
 
     .progress-fill {
       height: 100%;
-      background: #f4f4f5;
+      background: #f2ede7;
       transition: width 0.15s ease;
     }
 
     .progress-sub {
       margin-top: 8px;
       font-size: 0.78rem;
-      color: #a1a1aa;
+      color: #a89f94;
     }
 
     .error-box {
@@ -145,7 +145,7 @@ import { ModalShellComponent } from '../shared/modal-shell.component';
       display: flex;
       align-items: center;
       gap: 10px;
-      color: #71717a;
+      color: #787067;
       font-size: 0.78rem;
     }
 
@@ -154,13 +154,13 @@ import { ModalShellComponent } from '../shared/modal-shell.component';
       content: '';
       flex: 1;
       height: 1px;
-      background: #27272a;
+      background: #2e2925;
     }
 
     .sample-btn {
-      background: #18181b;
-      color: #f4f4f5;
-      border: 1px solid #27272a;
+      background: #24201d;
+      color: #f2ede7;
+      border: 1px solid #2e2925;
       border-radius: 8px;
       padding: 9px 14px;
       font-size: 0.85rem;
@@ -169,7 +169,7 @@ import { ModalShellComponent } from '../shared/modal-shell.component';
     }
 
     .sample-btn:hover:not(:disabled) {
-      background: #27272a;
+      background: #2e2925;
     }
   `,
 })

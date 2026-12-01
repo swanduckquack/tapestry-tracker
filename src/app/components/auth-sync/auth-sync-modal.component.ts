@@ -57,13 +57,13 @@ import { ModalShellComponent } from '../shared/modal-shell.component';
       flex-direction: column;
       gap: 4px;
       font-size: 0.8rem;
-      color: #a1a1aa;
+      color: #a89f94;
     }
 
     .text-input {
-      background: #0d0d0f;
-      color: #f4f4f5;
-      border: 1px solid #27272a;
+      background: #141210;
+      color: #f2ede7;
+      border: 1px solid #2e2925;
       border-radius: 7px;
       padding: 8px 10px;
       font-size: 0.85rem;
@@ -77,8 +77,8 @@ import { ModalShellComponent } from '../shared/modal-shell.component';
 
     .primary-btn {
       flex: 1;
-      background: #f4f4f5;
-      color: #09090b;
+      background: #f2ede7;
+      color: #100e0d;
       border: none;
       border-radius: 8px;
       padding: 9px 14px;
@@ -88,9 +88,9 @@ import { ModalShellComponent } from '../shared/modal-shell.component';
     }
 
     .secondary-btn {
-      background: #18181b;
-      color: #e4e4e7;
-      border: 1px solid #27272a;
+      background: #24201d;
+      color: #e7e1da;
+      border: 1px solid #2e2925;
       border-radius: 8px;
       padding: 9px 14px;
       font-size: 0.85rem;
@@ -99,9 +99,9 @@ import { ModalShellComponent } from '../shared/modal-shell.component';
     }
 
     .info-box {
-      background: rgba(34, 197, 94, 0.12);
-      border: 1px solid #166534;
-      color: #86efac;
+      background: rgba(201, 138, 91, 0.12);
+      border: 1px solid #6b4a33;
+      color: #d9a679;
       border-radius: 8px;
       padding: 8px 10px;
       font-size: 0.8rem;

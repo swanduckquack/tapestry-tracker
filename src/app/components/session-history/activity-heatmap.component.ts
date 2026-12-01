@@ -59,7 +59,7 @@ interface HeatmapCell {
       font-weight: 600;
       text-transform: uppercase;
       letter-spacing: 0.04em;
-      color: #71717a;
+      color: #787067;
       font-family: ui-monospace, monospace;
     }
 
@@ -68,7 +68,7 @@ interface HeatmapCell {
       align-items: center;
       gap: 4px;
       font-size: 0.68rem;
-      color: #71717a;
+      color: #787067;
     }
 
     .heatmap-grid {
@@ -76,8 +76,8 @@ interface HeatmapCell {
       grid-template-rows: repeat(7, 1fr);
       grid-auto-flow: column;
       gap: 4px;
-      background: #0d0d0f;
-      border: 1px solid #27272a;
+      background: #141210;
+      border: 1px solid #2e2925;
       border-radius: 10px;
       padding: 10px;
       overflow-x: auto;
@@ -89,7 +89,7 @@ interface HeatmapCell {
       border-radius: 3px;
       border: none;
       padding: 0;
-      background: #1c1c20;
+      background: #24201d;
     }
 
     .hm-cell.clickable {
@@ -97,23 +97,23 @@ interface HeatmapCell {
     }
 
     .hm-cell.clickable:hover {
-      outline: 1.5px solid #f4f4f5;
+      outline: 1.5px solid #f2ede7;
     }
 
     .hm-cell.lv1 {
-      background: #14532d;
+      background: #4a3525;
     }
 
     .hm-cell.lv2 {
-      background: #15803d;
+      background: #755035;
     }
 
     .hm-cell.lv3 {
-      background: #22c55e;
+      background: #a36d45;
     }
 
     .hm-cell.lv4 {
-      background: #4ade80;
+      background: #c98a5b;
     }
   `,
 })

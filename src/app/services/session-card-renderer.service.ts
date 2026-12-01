@@ -46,38 +46,38 @@ export class SessionCardRendererService {
     const ctx = canvas.getContext('2d')!;
     ctx.scale(scale, scale);
 
-    ctx.fillStyle = '#0d0d0f';
+    ctx.fillStyle = '#141210';
     ctx.fillRect(0, 0, cardW, cardH);
 
     this.roundRect(ctx, 1, 1, cardW - 2, cardH - 2, 14);
-    ctx.fillStyle = '#141416';
+    ctx.fillStyle = '#1c1917';
     ctx.fill();
-    ctx.strokeStyle = '#27272a';
+    ctx.strokeStyle = '#2e2925';
     ctx.lineWidth = 1.5;
     ctx.stroke();
 
     // Header
     let y = pad;
-    ctx.fillStyle = '#f4f4f5';
+    ctx.fillStyle = '#f2ede7';
     ctx.font = '700 20px system-ui, -apple-system, Segoe UI, sans-serif';
     ctx.textBaseline = 'top';
     ctx.fillText(this.truncateText(ctx, summary.title, innerW - 180), pad, y);
 
     ctx.textAlign = 'right';
     if (summary.xpEarned > 0) {
-      ctx.fillStyle = '#4ade80';
+      ctx.fillStyle = '#c98a5b';
       ctx.font = '700 13px ui-monospace, SFMono-Regular, monospace';
       const xpText = `+${summary.xpEarned.toLocaleString()} XP${summary.peakMultiplier > 1 ? ` · ${summary.peakMultiplier}×` : ''}`;
       ctx.fillText(xpText, cardW - pad, y + 3);
       if (summary.levelLabel) {
-        ctx.fillStyle = '#a1a1aa';
+        ctx.fillStyle = '#a89f94';
         ctx.font = '500 11px ui-monospace, SFMono-Regular, monospace';
         ctx.fillText(summary.levelLabel, cardW - pad, y + 22);
       }
     }
     ctx.textAlign = 'left';
 
-    ctx.fillStyle = '#a1a1aa';
+    ctx.fillStyle = '#a89f94';
     ctx.font = '500 12.5px ui-monospace, SFMono-Regular, monospace';
     ctx.fillText(summary.subtitle, pad, y + 27);
 
@@ -94,26 +94,26 @@ export class SessionCardRendererService {
         this.roundRect(ctx, bx, by, bw, 22, 11);
         ctx.fillStyle =
           badge.tone === 'gold'
-            ? 'rgba(250, 204, 21, 0.12)'
+            ? 'rgba(212, 180, 131, 0.12)'
             : badge.tone === 'accent'
-              ? 'rgba(74, 222, 128, 0.12)'
-              : '#27272a';
+              ? 'rgba(201, 138, 91, 0.12)'
+              : '#2e2925';
         ctx.fill();
         ctx.strokeStyle =
           badge.tone === 'gold'
-            ? 'rgba(250, 204, 21, 0.38)'
+            ? 'rgba(212, 180, 131, 0.38)'
             : badge.tone === 'accent'
-              ? 'rgba(74, 222, 128, 0.38)'
-              : '#3f3f46';
+              ? 'rgba(201, 138, 91, 0.38)'
+              : '#443c35';
         ctx.lineWidth = 1;
         ctx.stroke();
 
         const fg =
           badge.tone === 'gold'
-            ? '#fde047'
+            ? '#d4b483'
             : badge.tone === 'accent'
-              ? '#86efac'
-              : '#e4e4e7';
+              ? '#d9a679'
+              : '#e7e1da';
         this.drawBadgeVectorIcon(ctx, badge.icon, bx + 11, by + 11, fg);
         ctx.fillStyle = fg;
         ctx.fillText(badge.label, bx + 21, by + 5.5);
@@ -124,9 +124,9 @@ export class SessionCardRendererService {
     // Visual Overview Frame
     y = pad + headerH + 14;
     this.roundRect(ctx, pad, y, innerW, visualH, 10);
-    ctx.fillStyle = '#09090b';
+    ctx.fillStyle = '#100e0d';
     ctx.fill();
-    ctx.strokeStyle = '#27272a';
+    ctx.strokeStyle = '#2e2925';
     ctx.lineWidth = 1;
     ctx.stroke();
 
@@ -197,22 +197,22 @@ export class SessionCardRendererService {
     stats.forEach((st, idx) => {
       const sx = pad + idx * (colW + gap);
       this.roundRect(ctx, sx, y, colW, statsH, 9);
-      ctx.fillStyle = '#18181b';
+      ctx.fillStyle = '#24201d';
       ctx.fill();
-      ctx.strokeStyle = '#27272a';
+      ctx.strokeStyle = '#2e2925';
       ctx.lineWidth = 1;
       ctx.stroke();
 
-      ctx.fillStyle = '#71717a';
+      ctx.fillStyle = '#787067';
       ctx.font = '600 10px ui-monospace, SFMono-Regular, monospace';
       ctx.fillText(st.label, sx + 12, y + 10);
 
-      ctx.fillStyle = '#f4f4f5';
+      ctx.fillStyle = '#f2ede7';
       ctx.font = '700 18px system-ui, -apple-system, Segoe UI, sans-serif';
       ctx.fillText(st.value, sx + 12, y + 27);
 
       if (st.sub) {
-        ctx.fillStyle = '#4ade80';
+        ctx.fillStyle = '#c98a5b';
         ctx.font = '500 11px ui-monospace, SFMono-Regular, monospace';
         ctx.fillText(st.sub, sx + 12, y + 49);
       }
@@ -220,7 +220,7 @@ export class SessionCardRendererService {
 
     // Bottom Progress Bar
     y += statsH + 16;
-    ctx.fillStyle = '#a1a1aa';
+    ctx.fillStyle = '#a89f94';
     ctx.font = '500 11.5px ui-monospace, SFMono-Regular, monospace';
     ctx.fillText(
       `${summary.progressBeforePct.toFixed(1)}% → ${summary.progressAfterPct.toFixed(1)}% (+${summary.progressDeltaPct.toFixed(1)}%)`,
@@ -228,7 +228,7 @@ export class SessionCardRendererService {
       y,
     );
     ctx.textAlign = 'right';
-    ctx.fillStyle = '#71717a';
+    ctx.fillStyle = '#787067';
     ctx.fillText(
       `${summary.endCompletedCount.toLocaleString()} / ${summary.totalStitches.toLocaleString()}`,
       cardW - pad,
@@ -239,19 +239,19 @@ export class SessionCardRendererService {
     const trackY = y + 18;
     const trackH = 9;
     this.roundRect(ctx, pad, trackY, innerW, trackH, 4.5);
-    ctx.fillStyle = '#27272a';
+    ctx.fillStyle = '#2e2925';
     ctx.fill();
 
     const beforeW = Math.max(0, Math.min(innerW, (summary.progressBeforePct / 100) * innerW));
     const afterW = Math.max(beforeW, Math.min(innerW, (summary.progressAfterPct / 100) * innerW));
     if (afterW > 0) {
       this.roundRect(ctx, pad, trackY, afterW, trackH, 4.5);
-      ctx.fillStyle = '#4ade80';
+      ctx.fillStyle = '#c98a5b';
       ctx.fill();
     }
     if (beforeW > 0) {
       this.roundRect(ctx, pad, trackY, beforeW, trackH, 4.5);
-      ctx.fillStyle = '#a1a1aa';
+      ctx.fillStyle = '#a89f94';
       ctx.fill();
     }
 
@@ -274,7 +274,7 @@ export class SessionCardRendererService {
   ): number {
     const bounds = this.getSessionBounds(project, summary.ranges);
     if (!bounds) {
-      ctx.fillStyle = '#71717a';
+      ctx.fillStyle = '#787067';
       ctx.font = '500 12px ui-monospace, monospace';
       ctx.textAlign = 'center';
       ctx.fillText('No stitches', x + w / 2, y + h / 2 - 6);
@@ -341,7 +341,7 @@ export class SessionCardRendererService {
         const inSession = isIndexInRanges(lin, summary.ranges);
         const isDone = lin < summary.endCompletedCount;
         const rawIdx = project.grid[vRow * project.width + col] ?? 0;
-        const entry = colorCache[rawIdx] ?? { hex: '#52525b', gray: '#52525b' };
+        const entry = colorCache[rawIdx] ?? { hex: '#5c534a', gray: '#5c534a' };
 
         const cx = ox + col * finalCell;
         const cy = oy + vRow * finalCell;
@@ -361,7 +361,7 @@ export class SessionCardRendererService {
 
         if (finalCell >= 6 && inSession) {
           ctx.globalAlpha = 0.22;
-          ctx.strokeStyle = '#09090b';
+          ctx.strokeStyle = '#100e0d';
           ctx.lineWidth = 0.6;
           ctx.strokeRect(cx, cy, finalCell, finalCell);
         }
@@ -403,7 +403,7 @@ export class SessionCardRendererService {
         const inSession = isIndexInRanges(lin, summary.ranges);
         const isDone = lin < summary.endCompletedCount;
         const rawIdx = project.grid[vRow * project.width + col] ?? 0;
-        const entry = colorCache[rawIdx] ?? { hex: '#52525b', gray: '#52525b' };
+        const entry = colorCache[rawIdx] ?? { hex: '#5c534a', gray: '#5c534a' };
 
         const cx = ox + col * cellSize;
         const cy = oy + vRow * cellSize;
@@ -423,7 +423,7 @@ export class SessionCardRendererService {
 
         if (cellSize >= 7 && inSession) {
           ctx.globalAlpha = 0.22;
-          ctx.strokeStyle = '#09090b';
+          ctx.strokeStyle = '#100e0d';
           ctx.lineWidth = 0.6;
           ctx.strokeRect(cx, cy, cellSize, cellSize);
         }
@@ -435,7 +435,7 @@ export class SessionCardRendererService {
   private buildColorPaletteCache(project: TapestryProject): Array<{ hex: string; gray: string }> {
     return project.colors.map((_, i) => {
       const effIdx = this.engine.resolveEffectiveColorIndex(project.colors, i);
-      const hex = project.colors[effIdx]?.hex ?? '#52525b';
+      const hex = project.colors[effIdx]?.hex ?? '#5c534a';
       const clean = hex.replace('#', '');
       const r = parseInt(clean.slice(0, 2), 16) || 0;
       const g = parseInt(clean.slice(2, 4), 16) || 0;

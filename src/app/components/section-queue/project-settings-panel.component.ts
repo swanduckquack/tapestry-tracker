@@ -172,8 +172,8 @@ import { WakeLockService } from '../../services/wake-lock.service';
   `,
   styles: `
     .controls-card {
-      background: #141416;
-      border: 1px solid #27272a;
+      background: #1c1917;
+      border: 1px solid #2e2925;
       border-radius: 10px;
       padding: 10px 12px;
       display: flex;
@@ -196,14 +196,14 @@ import { WakeLockService } from '../../services/wake-lock.service';
       align-items: center;
       gap: 6px;
       font-size: 0.78rem;
-      color: #a1a1aa;
+      color: #a89f94;
       flex-shrink: 0;
     }
 
     .ctrl-icon {
       width: 14px;
       height: 14px;
-      color: #71717a;
+      color: #787067;
       display: block;
     }
 
@@ -223,9 +223,9 @@ import { WakeLockService } from '../../services/wake-lock.service';
     }
 
     .chip {
-      background: #18181b;
-      color: #d4d4d8;
-      border: 1px solid #27272a;
+      background: #24201d;
+      color: #d6cfc7;
+      border: 1px solid #2e2925;
       border-radius: 6px;
       height: 26px;
       padding: 0 8px;
@@ -238,20 +238,20 @@ import { WakeLockService } from '../../services/wake-lock.service';
     }
 
     .chip:hover {
-      background: #27272a;
+      background: #2e2925;
     }
 
     .chip.active {
-      background: #f4f4f5;
-      border-color: #f4f4f5;
-      color: #09090b;
+      background: #f2ede7;
+      border-color: #f2ede7;
+      color: #100e0d;
     }
 
     .num-input,
     .select-input {
-      background: #0d0d0f;
-      color: #f4f4f5;
-      border: 1px solid #27272a;
+      background: #141210;
+      color: #f2ede7;
+      border: 1px solid #2e2925;
       border-radius: 6px;
       height: 26px;
       padding: 0 7px;

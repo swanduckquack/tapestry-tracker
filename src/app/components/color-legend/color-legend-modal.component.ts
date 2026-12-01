@@ -76,7 +76,7 @@ const YARN_PRESETS: YarnPreset[] = [
               <label
                 class="swatch-picker"
                 [style.background]="color.hex"
-                [style.color]="isLightHex(color.hex) ? '#18181b' : '#ffffff'"
+                [style.color]="isLightHex(color.hex) ? '#24201d' : '#ffffff'"
                 title="Pick yarn color"
               >
                 <input
@@ -166,9 +166,9 @@ const YARN_PRESETS: YarnPreset[] = [
   `,
   styles: `
     .reset-all-btn {
-      background: #18181b;
-      color: #e4e4e7;
-      border: 1px solid #27272a;
+      background: #24201d;
+      color: #e7e1da;
+      border: 1px solid #2e2925;
       border-radius: 6px;
       padding: 5px 10px;
       font-size: 0.76rem;
@@ -177,7 +177,7 @@ const YARN_PRESETS: YarnPreset[] = [
     }
 
     .reset-all-btn:hover {
-      background: #27272a;
+      background: #2e2925;
     }
 
     .preview-strip {
@@ -185,8 +185,8 @@ const YARN_PRESETS: YarnPreset[] = [
       align-items: center;
       gap: 14px;
       padding: 10px 18px;
-      background: #0d0d0f;
-      border-bottom: 1px solid #27272a;
+      background: #141210;
+      border-bottom: 1px solid #2e2925;
     }
 
     .preview-canvas {
@@ -194,7 +194,7 @@ const YARN_PRESETS: YarnPreset[] = [
       width: auto;
       max-width: 110px;
       border-radius: 5px;
-      border: 1px solid #27272a;
+      border: 1px solid #2e2925;
       image-rendering: pixelated;
       flex-shrink: 0;
     }
@@ -208,12 +208,12 @@ const YARN_PRESETS: YarnPreset[] = [
     .preview-title {
       font-size: 0.84rem;
       font-weight: 600;
-      color: #f4f4f5;
+      color: #f2ede7;
     }
 
     .preview-sub {
       font-size: 0.76rem;
-      color: #71717a;
+      color: #787067;
     }
 
     .legend-list {
@@ -225,8 +225,8 @@ const YARN_PRESETS: YarnPreset[] = [
     }
 
     .legend-item {
-      background: #18181b;
-      border: 1px solid #27272a;
+      background: #24201d;
+      border: 1px solid #2e2925;
       border-radius: 8px;
       padding: 10px 12px;
       display: flex;
@@ -286,9 +286,9 @@ const YARN_PRESETS: YarnPreset[] = [
 
     .name-input,
     .merge-select {
-      background: #0d0d0f;
-      color: #f4f4f5;
-      border: 1px solid #27272a;
+      background: #141210;
+      color: #f2ede7;
+      border: 1px solid #2e2925;
       border-radius: 6px;
       padding: 5px 8px;
       font-size: 0.82rem;
@@ -303,12 +303,12 @@ const YARN_PRESETS: YarnPreset[] = [
 
     .stitch-meta {
       font-size: 0.74rem;
-      color: #a1a1aa;
+      color: #a89f94;
     }
 
     .inline-btn {
-      background: #27272a;
-      color: #e4e4e7;
+      background: #2e2925;
+      color: #e7e1da;
       border: none;
       border-radius: 4px;
       padding: 2px 7px;
@@ -318,7 +318,7 @@ const YARN_PRESETS: YarnPreset[] = [
     }
 
     .inline-btn:hover {
-      background: #3f3f46;
+      background: #443c35;
     }
 
     .merge-col {
@@ -329,13 +329,13 @@ const YARN_PRESETS: YarnPreset[] = [
 
     .merge-label {
       font-size: 0.68rem;
-      color: #a1a1aa;
+      color: #a89f94;
       text-transform: uppercase;
     }
 
     .preset-drawer {
       padding-top: 8px;
-      border-top: 1px solid #27272a;
+      border-top: 1px solid #2e2925;
     }
 
     .preset-grid {
@@ -348,9 +348,9 @@ const YARN_PRESETS: YarnPreset[] = [
       display: inline-flex;
       align-items: center;
       gap: 5px;
-      background: #0d0d0f;
-      color: #d4d4d8;
-      border: 1px solid #27272a;
+      background: #141210;
+      color: #d6cfc7;
+      border: 1px solid #2e2925;
       border-radius: 6px;
       padding: 4px 8px;
       font-size: 0.74rem;
@@ -358,11 +358,11 @@ const YARN_PRESETS: YarnPreset[] = [
     }
 
     .preset-chip:hover {
-      border-color: #52525b;
+      border-color: #5c534a;
     }
 
     .preset-chip.selected {
-      border-color: #f4f4f5;
+      border-color: #f2ede7;
       color: #ffffff;
     }
 
@@ -445,7 +445,7 @@ export class ColorLegendModalComponent {
 
     const rgbPalette = proj.colors.map((_, i) => {
       const effIdx = this.engine.resolveEffectiveColorIndex(proj.colors, i);
-      const hex = proj.colors[effIdx]?.hex ?? '#71717a';
+      const hex = proj.colors[effIdx]?.hex ?? '#787067';
       return [
         parseInt(hex.slice(1, 3), 16) || 0,
         parseInt(hex.slice(3, 5), 16) || 0,

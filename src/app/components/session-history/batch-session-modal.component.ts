@@ -162,8 +162,8 @@ export interface BatchSessionSubmit {
       display: flex;
       align-items: baseline;
       justify-content: space-between;
-      background: #18181b;
-      border: 1px solid #27272a;
+      background: #24201d;
+      border: 1px solid #2e2925;
       border-radius: 9px;
       padding: 10px 12px;
     }
@@ -172,13 +172,13 @@ export interface BatchSessionSubmit {
       font-size: 1rem;
       font-weight: 700;
       font-family: ui-monospace, monospace;
-      color: #4ade80;
+      color: #c98a5b;
     }
 
     .mono-dim {
       font-size: 0.78rem;
       font-family: ui-monospace, monospace;
-      color: #a1a1aa;
+      color: #a89f94;
     }
 
     .row-grid {
@@ -192,7 +192,7 @@ export interface BatchSessionSubmit {
       flex-direction: column;
       gap: 5px;
       font-size: 0.74rem;
-      color: #a1a1aa;
+      color: #a89f94;
       min-width: 0;
     }
 
@@ -204,9 +204,9 @@ export interface BatchSessionSubmit {
     }
 
     .mode-chip {
-      background: #18181b;
-      color: #a1a1aa;
-      border: 1px solid #27272a;
+      background: #24201d;
+      color: #a89f94;
+      border: 1px solid #2e2925;
       border-radius: 5px;
       padding: 1px 6px;
       font-size: 0.68rem;
@@ -216,21 +216,21 @@ export interface BatchSessionSubmit {
     }
 
     .mode-chip:hover {
-      background: #27272a;
-      color: #f4f4f5;
+      background: #2e2925;
+      color: #f2ede7;
     }
 
     .mode-chip.active {
-      background: rgba(74, 222, 128, 0.14);
-      border-color: rgba(74, 222, 128, 0.45);
-      color: #86efac;
+      background: rgba(201, 138, 91, 0.14);
+      border-color: rgba(201, 138, 91, 0.45);
+      color: #d9a679;
     }
 
     .text-input,
     .locked-input {
-      background: #0d0d0f;
-      color: #f4f4f5;
-      border: 1px solid #27272a;
+      background: #141210;
+      color: #f2ede7;
+      border: 1px solid #2e2925;
       border-radius: 7px;
       padding: 7px 9px;
       font-size: 0.82rem;
@@ -241,8 +241,8 @@ export interface BatchSessionSubmit {
     }
 
     .locked-input {
-      border-color: rgba(74, 222, 128, 0.35);
-      color: #86efac;
+      border-color: rgba(201, 138, 91, 0.35);
+      color: #d9a679;
       cursor: pointer;
       white-space: nowrap;
       overflow: hidden;
@@ -250,18 +250,18 @@ export interface BatchSessionSubmit {
     }
 
     .locked-input:hover {
-      background: #18181b;
+      background: #24201d;
     }
 
     .hint-line {
       font-size: 0.74rem;
-      color: #86efac;
+      color: #d9a679;
       font-family: ui-monospace, monospace;
     }
 
     .primary-btn {
-      background: #f4f4f5;
-      color: #09090b;
+      background: #f2ede7;
+      color: #100e0d;
       border: none;
       border-radius: 8px;
       padding: 10px 14px;
@@ -271,7 +271,7 @@ export interface BatchSessionSubmit {
     }
 
     .primary-btn:hover:not(:disabled) {
-      background: #e4e4e7;
+      background: #e7e1da;
     }
 
     .primary-btn:disabled {

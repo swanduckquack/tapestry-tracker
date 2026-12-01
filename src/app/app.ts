@@ -228,7 +228,7 @@ import { SessionSummaryService } from './services/session-summary.service';
       height: 100vh;
       height: 100dvh;
       overflow: hidden;
-      background: #0d0d0f;
+      background: #141210;
     }
 
     .workspace {
@@ -267,8 +267,8 @@ import { SessionSummaryService } from './services/session-summary.service';
 
     .empty-card {
       max-width: 460px;
-      background: #141416;
-      border: 1px solid #27272a;
+      background: #1c1917;
+      border: 1px solid #2e2925;
       border-radius: 12px;
       padding: 32px;
       text-align: center;
@@ -277,7 +277,7 @@ import { SessionSummaryService } from './services/session-summary.service';
     .empty-icon {
       width: 34px;
       height: 34px;
-      color: #a1a1aa;
+      color: #a89f94;
       margin-bottom: 12px;
     }
 
@@ -285,12 +285,12 @@ import { SessionSummaryService } from './services/session-summary.service';
       margin: 0 0 8px;
       font-size: 1.2rem;
       font-weight: 600;
-      color: #f4f4f5;
+      color: #f2ede7;
     }
 
     .empty-card p {
       margin: 0 0 20px;
-      color: #a1a1aa;
+      color: #a89f94;
       font-size: 0.9rem;
       line-height: 1.5;
     }
@@ -303,9 +303,9 @@ import { SessionSummaryService } from './services/session-summary.service';
     }
 
     .hero-btn {
-      background: #18181b;
-      color: #f4f4f5;
-      border: 1px solid #27272a;
+      background: #24201d;
+      color: #f2ede7;
+      border: 1px solid #2e2925;
       border-radius: 8px;
       padding: 9px 16px;
       font-size: 0.88rem;
@@ -314,17 +314,17 @@ import { SessionSummaryService } from './services/session-summary.service';
     }
 
     .hero-btn:hover {
-      background: #27272a;
+      background: #2e2925;
     }
 
     .hero-btn.primary {
-      background: #f4f4f5;
-      border-color: #f4f4f5;
-      color: #09090b;
+      background: #f2ede7;
+      border-color: #f2ede7;
+      color: #100e0d;
     }
 
     .hero-btn.primary:hover {
-      background: #e4e4e7;
+      background: #e7e1da;
     }
 
     .row-toast {
@@ -336,11 +336,11 @@ import { SessionSummaryService } from './services/session-summary.service';
       align-items: center;
       gap: 8px;
       padding: 8px 14px;
-      background: rgba(20, 20, 22, 0.94);
+      background: rgba(28, 25, 23, 0.94);
       backdrop-filter: blur(10px);
-      border: 1px solid #3f3f46;
+      border: 1px solid #443c35;
       border-radius: 999px;
-      color: #f4f4f5;
+      color: #f2ede7;
       font-size: 0.84rem;
       font-weight: 600;
       font-family: ui-monospace, monospace;
@@ -352,29 +352,29 @@ import { SessionSummaryService } from './services/session-summary.service';
 
     .game-toast {
       top: 98px;
-      border-color: rgba(74, 222, 128, 0.35);
+      border-color: rgba(201, 138, 91, 0.35);
     }
 
     .game-toast-detail {
-      color: #4ade80;
+      color: #c98a5b;
     }
 
     .toast-check {
       width: 18px;
       height: 18px;
-      color: #4ade80;
+      color: #c98a5b;
       flex-shrink: 0;
     }
 
     .toast-sep {
-      color: #52525b;
+      color: #5c534a;
     }
 
     .toast-next {
       display: inline-flex;
       align-items: center;
       gap: 4px;
-      color: #a1a1aa;
+      color: #a89f94;
     }
 
     .toast-dir {

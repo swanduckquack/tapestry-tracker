@@ -175,7 +175,7 @@ import { SectionEngineService } from '../../services/section-engine.service';
       background: #0a0a0c;
       border-radius: 10px;
       overflow: hidden;
-      border: 1px solid #27272a;
+      border: 1px solid #2e2925;
     }
 
     .floating-toolbar {
@@ -186,9 +186,9 @@ import { SectionEngineService } from '../../services/section-engine.service';
       align-items: center;
       gap: 4px;
       padding: 4px;
-      background: rgba(20, 20, 22, 0.84);
+      background: rgba(28, 25, 23, 0.84);
       backdrop-filter: blur(8px);
-      border: 1px solid #27272a;
+      border: 1px solid #2e2925;
       border-radius: 9px;
       z-index: 4;
     }
@@ -201,7 +201,7 @@ import { SectionEngineService } from '../../services/section-engine.service';
 
     .tool-btn {
       background: transparent;
-      color: #d4d4d8;
+      color: #d6cfc7;
       border: none;
       border-radius: 6px;
       width: 30px;
@@ -213,13 +213,13 @@ import { SectionEngineService } from '../../services/section-engine.service';
     }
 
     .tool-btn:hover:not(:disabled) {
-      background: #27272a;
+      background: #2e2925;
       color: #ffffff;
     }
 
     .tool-btn.active {
-      background: #f4f4f5;
-      color: #09090b;
+      background: #f2ede7;
+      color: #100e0d;
     }
 
     .tool-btn:disabled {
@@ -249,10 +249,10 @@ import { SectionEngineService } from '../../services/section-engine.service';
       position: absolute;
       bottom: 12px;
       left: 12px;
-      border: 1px solid #3f3f46;
+      border: 1px solid #443c35;
       border-radius: 6px;
       overflow: hidden;
-      background: #09090b;
+      background: #100e0d;
       box-shadow: 0 8px 20px rgba(0, 0, 0, 0.55);
       cursor: crosshair;
       z-index: 4;
@@ -272,12 +272,12 @@ import { SectionEngineService } from '../../services/section-engine.service';
       display: flex;
       align-items: center;
       gap: 8px;
-      background: rgba(20, 20, 22, 0.92);
+      background: rgba(28, 25, 23, 0.92);
       backdrop-filter: blur(8px);
-      border: 1px solid #3f3f46;
+      border: 1px solid #443c35;
       border-radius: 999px;
       padding: 5px 8px 5px 10px;
-      color: #f4f4f5;
+      color: #f2ede7;
       box-shadow: 0 10px 24px rgba(0, 0, 0, 0.5);
       z-index: 5;
     }
@@ -290,20 +290,20 @@ import { SectionEngineService } from '../../services/section-engine.service';
     }
 
     .range-pill {
-      border-color: rgba(74, 222, 128, 0.45);
+      border-color: rgba(201, 138, 91, 0.45);
     }
 
     .range-count {
       font-size: 0.78rem;
       font-weight: 700;
       font-family: ui-monospace, monospace;
-      color: #4ade80;
+      color: #c98a5b;
       white-space: nowrap;
     }
 
     .log-range-btn {
-      background: #f4f4f5;
-      color: #09090b;
+      background: #f2ede7;
+      color: #100e0d;
       border: none;
       border-radius: 999px;
       padding: 4px 11px;
@@ -313,7 +313,7 @@ import { SectionEngineService } from '../../services/section-engine.service';
     }
 
     .log-range-btn:hover {
-      background: #e4e4e7;
+      background: #e7e1da;
     }
 
     .swatch {
@@ -325,8 +325,8 @@ import { SectionEngineService } from '../../services/section-engine.service';
     }
 
     .jump-btn {
-      background: #f4f4f5;
-      color: #09090b;
+      background: #f2ede7;
+      color: #100e0d;
       border: none;
       border-radius: 999px;
       width: 28px;
@@ -338,12 +338,12 @@ import { SectionEngineService } from '../../services/section-engine.service';
     }
 
     .jump-btn:hover {
-      background: #e4e4e7;
+      background: #e7e1da;
     }
 
     .close-btn {
       background: transparent;
-      color: #a1a1aa;
+      color: #a89f94;
       border: none;
       width: 24px;
       height: 24px;
@@ -861,7 +861,7 @@ export class TapestryCanvasComponent implements AfterViewInit, OnDestroy {
     // Pre-parse effective RGBs
     const rgbPalette = proj.colors.map((_, i) => {
       const effIdx = this.engine.resolveEffectiveColorIndex(proj.colors, i);
-      const hex = proj.colors[effIdx]?.hex ?? '#71717a';
+      const hex = proj.colors[effIdx]?.hex ?? '#787067';
       return [
         parseInt(hex.slice(1, 3), 16) || 0,
         parseInt(hex.slice(3, 5), 16) || 0,
@@ -1046,7 +1046,7 @@ export class TapestryCanvasComponent implements AfterViewInit, OnDestroy {
       const sx = this.offsetX + selected.col * this.scale;
       const sy = this.offsetY + selected.row * this.scale;
       const size = Math.max(4, this.scale);
-      ctx.strokeStyle = '#facc15';
+      ctx.strokeStyle = '#d4b483';
       ctx.lineWidth = 2.5;
       ctx.strokeRect(sx - 1.5, sy - 1.5, size + 3, size + 3);
     }
@@ -1057,7 +1057,7 @@ export class TapestryCanvasComponent implements AfterViewInit, OnDestroy {
       if (range) {
         const startRow = Math.floor(range.startIndex / proj.width);
         const endRow = Math.floor((range.endIndex - 1) / proj.width);
-        ctx.fillStyle = 'rgba(74, 222, 128, 0.34)';
+        ctx.fillStyle = 'rgba(201, 138, 91, 0.34)';
         for (let sr = startRow; sr <= endRow; sr++) {
           const rStart = Math.max(range.startIndex, sr * proj.width);
           const rEnd = Math.min(range.endIndex - 1, (sr + 1) * proj.width - 1);
@@ -1079,7 +1079,7 @@ export class TapestryCanvasComponent implements AfterViewInit, OnDestroy {
         const px = this.offsetX + pt.col * this.scale;
         const py = this.offsetY + pt.row * this.scale;
         const size = Math.max(5, this.scale);
-        ctx.strokeStyle = '#4ade80';
+        ctx.strokeStyle = '#c98a5b';
         ctx.lineWidth = 2.2;
         ctx.strokeRect(px - 1, py - 1, size + 2, size + 2);
       }
@@ -1098,7 +1098,7 @@ export class TapestryCanvasComponent implements AfterViewInit, OnDestroy {
     }
 
     // Outer border
-    ctx.strokeStyle = '#3f3f46';
+    ctx.strokeStyle = '#443c35';
     ctx.lineWidth = 1;
     ctx.strokeRect(
       this.offsetX,

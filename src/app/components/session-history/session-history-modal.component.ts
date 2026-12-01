@@ -162,8 +162,8 @@ import { ActivityHeatmapComponent } from './activity-heatmap.component';
   `,
   styles: `
     .active-banner {
-      background: rgba(74, 222, 128, 0.08);
-      border: 1px solid rgba(74, 222, 128, 0.3);
+      background: rgba(201, 138, 91, 0.08);
+      border: 1px solid rgba(201, 138, 91, 0.3);
       border-radius: 10px;
       padding: 11px 12px;
       display: flex;
@@ -180,28 +180,26 @@ import { ActivityHeatmapComponent } from './activity-heatmap.component';
     }
 
     .pulse-dot {
-      width: 9px;
-      height: 9px;
+      width: 8px;
+      height: 8px;
       border-radius: 50%;
-      background: #4ade80;
-      box-shadow: 0 0 0 3px rgba(74, 222, 128, 0.25);
+      background: #c98a5b;
       flex-shrink: 0;
     }
 
     .pulse-dot.paused {
-      background: #f59e0b;
-      box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.25);
+      background: #c79a52;
     }
 
     .active-title {
       font-size: 0.82rem;
       font-weight: 600;
-      color: #f4f4f5;
+      color: #f2ede7;
     }
 
     .active-meta {
       font-size: 0.76rem;
-      color: #86efac;
+      color: #d9a679;
       font-family: ui-monospace, monospace;
     }
 
@@ -217,9 +215,9 @@ import { ActivityHeatmapComponent } from './activity-heatmap.component';
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      background: #18181b;
-      border: 1px solid #27272a;
-      color: #f4f4f5;
+      background: #24201d;
+      border: 1px solid #2e2925;
+      color: #f2ede7;
       border-radius: 8px;
       padding: 7px 12px;
       font-size: 0.78rem;
@@ -228,17 +226,17 @@ import { ActivityHeatmapComponent } from './activity-heatmap.component';
     }
 
     .pill-btn:hover {
-      background: #27272a;
+      background: #2e2925;
     }
 
     .pill-btn.primary {
-      background: #f4f4f5;
-      border-color: #f4f4f5;
-      color: #09090b;
+      background: #f2ede7;
+      border-color: #f2ede7;
+      color: #100e0d;
     }
 
     .pill-btn.primary:hover {
-      background: #e4e4e7;
+      background: #e7e1da;
     }
 
     .mini-icon {
@@ -254,8 +252,8 @@ import { ActivityHeatmapComponent } from './activity-heatmap.component';
     }
 
     .kpi {
-      background: #18181b;
-      border: 1px solid #27272a;
+      background: #24201d;
+      border: 1px solid #2e2925;
       border-radius: 9px;
       padding: 8px 10px;
       display: flex;
@@ -266,14 +264,14 @@ import { ActivityHeatmapComponent } from './activity-heatmap.component';
     .kpi-label {
       font-size: 0.64rem;
       font-weight: 600;
-      color: #71717a;
+      color: #787067;
       font-family: ui-monospace, monospace;
     }
 
     .kpi-val {
       font-size: 0.95rem;
       font-weight: 700;
-      color: #f4f4f5;
+      color: #f2ede7;
     }
 
     .section-label {
@@ -281,7 +279,7 @@ import { ActivityHeatmapComponent } from './activity-heatmap.component';
       font-weight: 600;
       text-transform: uppercase;
       letter-spacing: 0.04em;
-      color: #71717a;
+      color: #787067;
       font-family: ui-monospace, monospace;
     }
 
@@ -292,13 +290,13 @@ import { ActivityHeatmapComponent } from './activity-heatmap.component';
     }
 
     .empty-history {
-      background: #0d0d0f;
-      border: 1px dashed #27272a;
+      background: #141210;
+      border: 1px dashed #2e2925;
       border-radius: 10px;
       padding: 20px;
       text-align: center;
       font-size: 0.82rem;
-      color: #a1a1aa;
+      color: #a89f94;
     }
 
     .day-list {
@@ -308,8 +306,8 @@ import { ActivityHeatmapComponent } from './activity-heatmap.component';
     }
 
     .day-card {
-      background: #18181b;
-      border: 1px solid #27272a;
+      background: #24201d;
+      border: 1px solid #2e2925;
       border-radius: 10px;
       overflow: hidden;
     }
@@ -332,19 +330,19 @@ import { ActivityHeatmapComponent } from './activity-heatmap.component';
     .day-date {
       font-size: 0.86rem;
       font-weight: 600;
-      color: #f4f4f5;
+      color: #f2ede7;
     }
 
     .day-stats {
       font-size: 0.76rem;
-      color: #4ade80;
+      color: #c98a5b;
       font-family: ui-monospace, monospace;
     }
 
     .summary-link {
       background: transparent;
-      border: 1px solid #3f3f46;
-      color: #e4e4e7;
+      border: 1px solid #443c35;
+      color: #e7e1da;
       border-radius: 6px;
       padding: 4px 9px;
       font-size: 0.74rem;
@@ -353,12 +351,12 @@ import { ActivityHeatmapComponent } from './activity-heatmap.component';
     }
 
     .summary-link:hover {
-      background: #27272a;
+      background: #2e2925;
     }
 
     .session-sublist {
-      border-top: 1px solid #27272a;
-      background: #121215;
+      border-top: 1px solid #2e2925;
+      background: #171412;
       display: flex;
       flex-direction: column;
     }
@@ -366,7 +364,7 @@ import { ActivityHeatmapComponent } from './activity-heatmap.component';
     .session-row {
       display: flex;
       align-items: center;
-      border-bottom: 1px solid #1f1f23;
+      border-bottom: 1px solid #292420;
     }
 
     .session-row:last-child {
@@ -380,7 +378,7 @@ import { ActivityHeatmapComponent } from './activity-heatmap.component';
       gap: 10px;
       background: transparent;
       border: none;
-      color: #d4d4d8;
+      color: #d6cfc7;
       padding: 8px 12px;
       font-size: 0.78rem;
       cursor: pointer;
@@ -388,23 +386,23 @@ import { ActivityHeatmapComponent } from './activity-heatmap.component';
     }
 
     .session-row-btn:hover {
-      background: #1c1c21;
+      background: #26221e;
     }
 
     .session-time {
-      color: #a1a1aa;
+      color: #a89f94;
       font-family: ui-monospace, monospace;
       min-width: 66px;
     }
 
     .session-pill {
       font-weight: 600;
-      color: #f4f4f5;
+      color: #f2ede7;
       font-family: ui-monospace, monospace;
     }
 
     .session-dur {
-      color: #71717a;
+      color: #787067;
       font-family: ui-monospace, monospace;
       margin-left: auto;
     }
@@ -412,14 +410,14 @@ import { ActivityHeatmapComponent } from './activity-heatmap.component';
     .del-btn {
       background: transparent;
       border: none;
-      color: #71717a;
+      color: #787067;
       font-size: 1rem;
       padding: 6px 10px;
       cursor: pointer;
     }
 
     .del-btn:hover {
-      color: #f87171;
+      color: #c96b6b;
     }
 
     @media (max-width: 500px) {
