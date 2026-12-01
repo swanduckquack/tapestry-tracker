@@ -46,8 +46,10 @@ export interface ActiveSessionState {
   peakMultiplier?: number;
 }
 
+export type SessionBadgeIcon = 'streak' | 'milestone' | 'trophy' | 'bolt' | 'clock';
+
 export interface SessionBadge {
-  icon: string;
+  icon: SessionBadgeIcon;
   label: string;
   tone: 'accent' | 'gold' | 'neutral';
 }

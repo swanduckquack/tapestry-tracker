@@ -11,7 +11,6 @@ import {
 import {
   formatDuration,
   formatEta,
-  hexToNearestSquareEmoji,
   SessionSummaryService,
 } from './session-summary.service';
 
@@ -93,7 +92,7 @@ describe('Session tracking & summary utilities', () => {
     expect(store.getDayGroups('proj-1')[0].totalStitches).toBe(6);
   });
 
-  it('computes summary stats, milestones, ETA, and Wordle-style emoji grid', () => {
+  it('computes summary stats, milestones, and ETA', () => {
     const summarySvc = TestBed.inject(SessionSummaryService);
     const project = makeProject();
     const today = toLocalDateString();
@@ -135,23 +134,10 @@ describe('Session tracking & summary utilities', () => {
     expect(summary.stitchesPerHour).toBe(48);
     expect(summary.progressAfterPct).toBeCloseTo(50, 1);
     expect(summary.etaHours).toBeCloseTo(8 / 48, 3);
-    expect(summary.badges.some((b) => b.label === 'Passed 50%!')).toBe(true);
-
-    const emojiText = summarySvc.generateEmojiText(project, summary);
-    expect(emojiText).toContain('Test Tapestry');
-    expect(emojiText).toContain('+8 stitches');
-    expect(emojiText).toContain('R1–R2');
-    expect(emojiText).toContain('🟥');
-    expect(emojiText).toContain('🟦');
-    expect(emojiText).toContain('🟩');
-    expect(emojiText).toContain('⬜');
+    expect(summary.badges.some((b) => b.label === '50%')).toBe(true);
   });
 
-  it('maps hex colors to nearest square emojis and formats durations/ETAs', () => {
-    expect(hexToNearestSquareEmoji('#dc2626')).toBe('🟥');
-    expect(hexToNearestSquareEmoji('#2563eb')).toBe('🟦');
-    expect(hexToNearestSquareEmoji('#16a34a')).toBe('🟩');
-    expect(hexToNearestSquareEmoji('#f4f4f5')).toBe('⬜');
+  it('formats durations and ETAs', () => {
     expect(formatDuration(65_000)).toBe('1m 05s');
     expect(formatEta(0.5)).toBe('~30m left');
     expect(formatEta(2.5)).toBe('~2h 30m left');

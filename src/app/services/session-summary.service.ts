@@ -1,4 +1,4 @@
-﻿import { inject, Injectable } from '@angular/core';
+﻿import { Injectable } from '@angular/core';
 import {
   DayGroupSummary,
   SessionBadge,
@@ -7,57 +7,7 @@ import {
   StitchSession,
 } from '../models/session.model';
 import { TapestryProject } from '../models/tapestry.model';
-import { SectionEngineService } from './section-engine.service';
 import { countRanges, mergeRanges, toLocalDateString } from './session-store.service';
-
-interface Rgb {
-  r: number;
-  g: number;
-  b: number;
-}
-
-const EMOJI_PALETTE: Array<{ emoji: string; rgb: Rgb }> = [
-  { emoji: '🟥', rgb: { r: 220, g: 38, b: 38 } },
-  { emoji: '🟧', rgb: { r: 234, g: 88, b: 12 } },
-  { emoji: '🟨', rgb: { r: 234, g: 179, b: 8 } },
-  { emoji: '🟩', rgb: { r: 22, g: 163, b: 74 } },
-  { emoji: '🟦', rgb: { r: 37, g: 99, b: 235 } },
-  { emoji: '🟪', rgb: { r: 147, g: 51, b: 234 } },
-  { emoji: '🟫', rgb: { r: 120, g: 53, b: 15 } },
-  { emoji: '⬛', rgb: { r: 24, g: 24, b: 27 } },
-  { emoji: '⬜', rgb: { r: 244, g: 244, b: 245 } },
-];
-
-export function hexToRgb(hex: string): Rgb {
-  const clean = hex.replace('#', '');
-  if (clean.length !== 6) return { r: 128, g: 128, b: 128 };
-  return {
-    r: parseInt(clean.slice(0, 2), 16) || 0,
-    g: parseInt(clean.slice(2, 4), 16) || 0,
-    b: parseInt(clean.slice(4, 6), 16) || 0,
-  };
-}
-
-/** Perceptually-weighted RGB distance to nearest Unicode colored square emoji. */
-export function hexToNearestSquareEmoji(hex: string): string {
-  const c = hexToRgb(hex);
-  let best = EMOJI_PALETTE[0].emoji;
-  let bestDist = Infinity;
-
-  for (const entry of EMOJI_PALETTE) {
-    const rMean = (c.r + entry.rgb.r) / 2;
-    const dr = c.r - entry.rgb.r;
-    const dg = c.g - entry.rgb.g;
-    const db = c.b - entry.rgb.b;
-    const dist =
-      (2 + rMean / 256) * dr * dr + 4 * dg * dg + (2 + (255 - rMean) / 256) * db * db;
-    if (dist < bestDist) {
-      bestDist = dist;
-      best = entry.emoji;
-    }
-  }
-  return best;
-}
 
 export function formatDuration(ms: number): string {
   const totalSec = Math.max(0, Math.floor(ms / 1000));
@@ -125,8 +75,6 @@ export function isIndexInRanges(index: number, ranges: StitchRange[]): boolean {
 
 @Injectable({ providedIn: 'root' })
 export class SessionSummaryService {
-  private readonly engine = inject(SectionEngineService);
-
   /** Compute consecutive calendar days with >= 1 stitch, ending today or yesterday. */
   computeCurrentStreak(dayGroups: DayGroupSummary[]): number {
     const activeDates = new Set(dayGroups.filter((g) => g.totalStitches > 0).map((g) => g.date));
@@ -177,7 +125,7 @@ export class SessionSummaryService {
     const subtitle =
       session.kind === 'timed'
         ? `${formatDateLabel(session.date)} · ${timeLabel}`
-        : `${formatDateLabel(session.date)} · Daily Progress`;
+        : formatDateLabel(session.date);
 
     return this.buildSummaryCore(
       project,
@@ -210,8 +158,8 @@ export class SessionSummaryService {
     const timedCount = day.sessions.filter((s) => s.kind === 'timed').length;
     const subtitle =
       timedCount > 0
-        ? `${formatDateLabel(day.date)} · ${timedCount} timed ${timedCount === 1 ? 'session' : 'sessions'}`
-        : `${formatDateLabel(day.date)} · Daily Summary`;
+        ? `${formatDateLabel(day.date)} · ${timedCount} ${timedCount === 1 ? 'session' : 'sessions'}`
+        : formatDateLabel(day.date);
 
     return this.buildSummaryCore(
       project,
@@ -304,8 +252,8 @@ export class SessionSummaryService {
 
     if (currentStreakDays >= 2) {
       badges.push({
-        icon: '🔥',
-        label: `${currentStreakDays}-day streak`,
+        icon: 'streak',
+        label: `${currentStreakDays}d`,
         tone: 'accent',
       });
     }
@@ -314,8 +262,8 @@ export class SessionSummaryService {
     for (const m of milestones) {
       if (progressBeforePct < m && progressAfterPct >= m) {
         badges.push({
-          icon: m === 100 ? '🎉' : '🎯',
-          label: m === 100 ? 'Tapestry Complete!' : `Passed ${m}%!`,
+          icon: 'milestone',
+          label: `${m}%`,
           tone: 'gold',
         });
         break;
@@ -329,11 +277,11 @@ export class SessionSummaryService {
       if (otherTimed.length > 0) {
         const maxOtherStitches = Math.max(...otherTimed.map((s) => s.stitchCount));
         if (stitchCount > maxOtherStitches) {
-          badges.push({ icon: '🏆', label: 'Best session', tone: 'gold' });
+          badges.push({ icon: 'trophy', label: 'PB', tone: 'gold' });
         }
         const maxOtherDur = Math.max(...otherTimed.map((s) => s.durationMs));
         if (input.durationMs >= 60_000 && input.durationMs > maxOtherDur) {
-          badges.push({ icon: '⏱️', label: 'Longest sitting', tone: 'neutral' });
+          badges.push({ icon: 'clock', label: 'Longest', tone: 'neutral' });
         }
       }
     } else if (input.kind === 'day-combined' && stitchCount > 0) {
@@ -341,7 +289,7 @@ export class SessionSummaryService {
       if (otherDays.length > 0) {
         const maxOtherDay = Math.max(...otherDays.map((g) => g.totalStitches));
         if (stitchCount > maxOtherDay) {
-          badges.push({ icon: '⚡', label: 'Best day', tone: 'gold' });
+          badges.push({ icon: 'bolt', label: 'Day PB', tone: 'gold' });
         }
       }
     }
@@ -371,89 +319,5 @@ export class SessionSummaryService {
       levelLabel: input.levelLabel,
       badges,
     };
-  }
-
-  /** Generates a Wordle-style emoji grid + compact stats text for plain-text clipboard sharing. */
-  generateEmojiText(project: TapestryProject, summary: SessionSummaryData): string {
-    const lines: string[] = [];
-    lines.push(`🧶 ${project.name} · ${formatDateLabel(summary.date)}`);
-
-    const statParts: string[] = [`+${summary.stitchCount.toLocaleString()} stitches`];
-    if (summary.minDisplayRow !== null && summary.maxDisplayRow !== null) {
-      statParts.push(
-        summary.minDisplayRow === summary.maxDisplayRow
-          ? `R${summary.minDisplayRow}`
-          : `R${summary.minDisplayRow}–R${summary.maxDisplayRow}`,
-      );
-    }
-    if (summary.durationMs >= 1000) {
-      const pace = summary.stitchesPerHour ? ` (${summary.stitchesPerHour} st/hr)` : '';
-      statParts.push(`${formatDuration(summary.durationMs)}${pace}`);
-    }
-    if (summary.xpEarned > 0) {
-      const peakStr = summary.peakMultiplier > 1 ? ` · ${summary.peakMultiplier}× peak` : '';
-      statParts.push(`+${summary.xpEarned.toLocaleString()} XP${peakStr}`);
-    }
-    lines.push(statParts.join(' · '));
-
-    const pctLine = `${summary.progressBeforePct.toFixed(1)}% → ${summary.progressAfterPct.toFixed(1)}% (+${summary.progressDeltaPct.toFixed(1)}%)`;
-    const badgeStr =
-      summary.badges.length > 0
-        ? ' · ' + summary.badges.map((b) => `${b.icon} ${b.label}`).join(' · ')
-        : '';
-    lines.push(`${pctLine}${badgeStr}`);
-
-    if (summary.ranges.length > 0) {
-      const visualRowsSet = new Set<number>();
-      for (const r of summary.ranges) {
-        const startRow = Math.floor(r.start / project.width);
-        const endRow = Math.floor((r.end - 1) / project.width);
-        for (let sr = startRow; sr <= endRow; sr++) {
-          const isBottomUp = project.direction.startsWith('bottom-up');
-          const visualRow = isBottomUp ? project.height - 1 - sr : sr;
-          if (visualRow >= 0 && visualRow < project.height) {
-            visualRowsSet.add(visualRow);
-          }
-        }
-      }
-
-      const visualRows = Array.from(visualRowsSet).sort((a, b) => a - b);
-      const maxCols = 24;
-      const maxRows = 16;
-      const colStep = Math.max(1, Math.ceil(project.width / maxCols));
-      const rowStep = Math.max(1, Math.ceil(visualRows.length / maxRows));
-
-      lines.push('');
-      for (let ri = 0; ri < visualRows.length; ri += rowStep) {
-        const vRow = visualRows[ri];
-        let rowStr = '';
-        for (let col = 0; col < project.width; col += colStep) {
-          let matchedHex: string | null = null;
-          for (let dc = 0; dc < colStep && col + dc < project.width; dc++) {
-            const lin = this.engine.cellToLinear(
-              vRow,
-              col + dc,
-              project.width,
-              project.height,
-              project.direction,
-            );
-            if (isIndexInRanges(lin, summary.ranges)) {
-              const rawIdx = project.grid[vRow * project.width + (col + dc)] ?? 0;
-              const effIdx = this.engine.resolveEffectiveColorIndex(project.colors, rawIdx);
-              matchedHex = project.colors[effIdx]?.hex ?? '#888888';
-              break;
-            }
-          }
-          rowStr += matchedHex ? hexToNearestSquareEmoji(matchedHex) : '▫️';
-        }
-        lines.push(rowStr);
-      }
-
-      if (colStep > 1 || rowStep > 1) {
-        lines.push(`(scaled ${colStep}×${rowStep} for text)`);
-      }
-    }
-
-    return lines.join('\n');
   }
 }

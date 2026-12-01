@@ -195,7 +195,7 @@ export class GamificationService {
       {
         id: 'q-stitches',
         kind: 'stitches',
-        title: `Stitch ${stitchTarget.toLocaleString()} stitches`,
+        title: `${stitchTarget.toLocaleString()} st`,
         current: Math.min(stats.stitches, stitchTarget),
         target: stitchTarget,
         rewardXp: 250,
@@ -204,7 +204,7 @@ export class GamificationService {
       {
         id: 'q-rows',
         kind: 'rows',
-        title: `Finish ${rowTarget} ${rowTarget === 1 ? 'full row' : 'full rows'}`,
+        title: `${rowTarget} ${rowTarget === 1 ? 'row' : 'rows'}`,
         current: Math.min(stats.rowsCompleted, rowTarget),
         target: rowTarget,
         rewardXp: 300,
@@ -213,7 +213,7 @@ export class GamificationService {
       {
         id: 'q-confetti',
         kind: 'confetti',
-        title: `Complete ${confettiTarget} short color switches`,
+        title: `${confettiTarget} switches`,
         current: Math.min(stats.confettiSwitches, confettiTarget),
         target: confettiTarget,
         rewardXp: 250,
@@ -426,16 +426,16 @@ export class GamificationService {
 
     const newLevel = this.levelInfo();
     if (newLevel.level > prevLevel) {
-      this.emitToast('level', `Level ${newLevel.level}`, newLevel.title);
+      this.emitToast('level', `Lv. ${newLevel.level}`, '+XP');
     }
 
     let tag: string | null = null;
     if (rowsFinished > 0) {
-      tag = rowInfo.isBossRow ? 'BOSS ROW CLEAR' : `ROW ×${this.sessionRowCombo()}`;
+      tag = rowInfo.isBossRow ? 'DENSE CLEAR' : `ROW ×${this.sessionRowCombo()}`;
     } else if (chain >= 2) {
-      tag = `CONFETTI ×${chain}`;
+      tag = `SWITCH ×${chain}`;
     } else if (rowInfo.isBossRow && confettiBonus > 0) {
-      tag = 'BOSS 1.5×';
+      tag = 'DENSE 1.5×';
     }
 
     const award: XpAwardResult = {

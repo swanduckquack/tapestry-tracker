@@ -484,7 +484,7 @@ export class App {
     this.activeSummary.set(
       this.summarySvc.buildForSession(project, session, all, days, {
         enabled: this.gamification.config().enabled,
-        levelLabel: `Lv. ${lvl.level} · ${lvl.title}`,
+        levelLabel: `Lv. ${lvl.level}`,
       }),
     );
   }
@@ -498,7 +498,7 @@ export class App {
     this.activeSummary.set(
       this.summarySvc.buildForDay(project, day, all, days, {
         enabled: this.gamification.config().enabled,
-        levelLabel: `Lv. ${lvl.level} · ${lvl.title}`,
+        levelLabel: `Lv. ${lvl.level}`,
       }),
     );
   }

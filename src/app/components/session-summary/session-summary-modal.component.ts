@@ -12,11 +12,7 @@ import {
 import { SessionSummaryData, SummaryVisualMode } from '../../models/session.model';
 import { TapestryProject } from '../../models/tapestry.model';
 import { SessionCardRendererService } from '../../services/session-card-renderer.service';
-import {
-  formatDuration,
-  formatEta,
-  SessionSummaryService,
-} from '../../services/session-summary.service';
+import { formatDuration, formatEta } from '../../services/session-summary.service';
 import { ModalShellComponent } from '../shared/modal-shell.component';
 
 @Component({
@@ -46,7 +42,25 @@ import { ModalShellComponent } from '../shared/modal-shell.component';
           }
           @for (b of summary().badges; track b.label) {
             <span class="badge" [class.gold]="b.tone === 'gold'" [class.accent]="b.tone === 'accent'">
-              <span>{{ b.icon }}</span>
+              <svg class="badge-icon" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5">
+                @switch (b.icon) {
+                  @case ('milestone') {
+                    <circle cx="7" cy="7" r="5" />
+                    <circle cx="7" cy="7" r="1.6" fill="currentColor" stroke="none" />
+                  }
+                  @case ('trophy') {
+                    <path d="M3.5 3h7l-1.2 4.5a2.3 2.3 0 0 1-4.6 0L3.5 3Z" stroke-linejoin="round" />
+                    <path d="M7 9.5V12M4.8 12h4.4" stroke-linecap="round" />
+                  }
+                  @case ('clock') {
+                    <circle cx="7" cy="7" r="5" />
+                    <path d="M7 4.2V7l2 1.2" stroke-linecap="round" stroke-linejoin="round" />
+                  }
+                  @default {
+                    <path d="M7.8 2L3.8 7.5h3l-.6 4.5 4-5.5h-3l.6-4.5Z" stroke-linejoin="round" />
+                  }
+                }
+              </svg>
               <span>{{ b.label }}</span>
             </span>
           }
@@ -54,15 +68,14 @@ import { ModalShellComponent } from '../shared/modal-shell.component';
       }
 
       <div class="visual-toolbar">
-        <span class="section-label">Visual Overview</span>
-        <div class="segmented" role="tablist" aria-label="Visual overview mode">
+        <div class="segmented" role="tablist" aria-label="View mode">
           <button
             type="button"
             class="seg-btn"
             [class.active]="visualMode() === 'strip'"
             (click)="visualMode.set('strip')"
           >
-            Session Strip
+            Context
           </button>
           <button
             type="button"
@@ -70,7 +83,7 @@ import { ModalShellComponent } from '../shared/modal-shell.component';
             [class.active]="visualMode() === 'full'"
             (click)="visualMode.set('full')"
           >
-            Full Tapestry
+            Full
           </button>
         </div>
       </div>
@@ -79,20 +92,20 @@ import { ModalShellComponent } from '../shared/modal-shell.component';
         <canvas #previewCanvas class="preview-canvas"></canvas>
       </div>
 
-      <div class="stats-grid">
+      <div class="stats-grid" [class.three-col]="summary().durationMs < 1000">
         <div class="stat-tile">
           <span class="stat-label">STITCHES</span>
           <span class="stat-value">+{{ summary().stitchCount.toLocaleString() }}</span>
           @if (summary().completedRowsCount > 0) {
             <span class="stat-sub">
               {{ summary().completedRowsCount }}
-              {{ summary().completedRowsCount === 1 ? 'row' : 'rows' }} finished
+              {{ summary().completedRowsCount === 1 ? 'row' : 'rows' }}
             </span>
           }
         </div>
 
         <div class="stat-tile">
-          <span class="stat-label">ROWS WORKED</span>
+          <span class="stat-label">ROWS</span>
           <span class="stat-value">
             @if (summary().minDisplayRow !== null && summary().maxDisplayRow !== null) {
               @if (summary().minDisplayRow === summary().maxDisplayRow) {
@@ -106,18 +119,18 @@ import { ModalShellComponent } from '../shared/modal-shell.component';
           </span>
         </div>
 
-        <div class="stat-tile">
-          <span class="stat-label">{{ summary().durationMs >= 1000 ? 'TIME & PACE' : 'PACE' }}</span>
-          <span class="stat-value">
-            {{ summary().durationMs >= 1000 ? formatDur(summary().durationMs) : 'Untimed' }}
-          </span>
-          @if (summary().stitchesPerHour; as pace) {
-            <span class="stat-sub">{{ pace.toLocaleString() }} st/hr</span>
-          }
-        </div>
+        @if (summary().durationMs >= 1000) {
+          <div class="stat-tile">
+            <span class="stat-label">TIME</span>
+            <span class="stat-value">{{ formatDur(summary().durationMs) }}</span>
+            @if (summary().stitchesPerHour; as pace) {
+              <span class="stat-sub">{{ pace.toLocaleString() }}/h</span>
+            }
+          </div>
+        }
 
         <div class="stat-tile">
-          <span class="stat-label">OVERALL</span>
+          <span class="stat-label">DONE</span>
           <span class="stat-value">{{ summary().progressAfterPct.toFixed(1) }}%</span>
           @if (summary().etaHours !== null) {
             <span class="stat-sub">{{ formatEtaStr(summary().etaHours!) }}</span>
@@ -157,22 +170,14 @@ import { ModalShellComponent } from '../shared/modal-shell.component';
             <circle cx="5.5" cy="6.5" r="1.1" />
             <path d="M2.5 11.5l3.2-3 2.4 2.2 2.2-2 3.2 2.8" stroke-linejoin="round" />
           </svg>
-          {{ imageFeedback() || 'Copy Image Card' }}
-        </button>
-
-        <button type="button" class="btn secondary" (click)="onCopyText()">
-          <svg class="btn-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6">
-            <rect x="5" y="5" width="8" height="9" rx="1.5" />
-            <path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-5A1.5 1.5 0 0 0 3 3.5v7A1.5 1.5 0 0 0 4.5 12H5" />
-          </svg>
-          {{ textFeedback() || 'Copy Emoji/Text' }}
+          {{ imageFeedback() || 'Copy Card' }}
         </button>
 
         <button
           type="button"
           class="btn icon-only"
-          title="Download PNG Card"
-          aria-label="Download PNG Card"
+          title="Download PNG"
+          aria-label="Download PNG"
           (click)="onDownloadPng()"
         >
           <svg class="btn-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6">
@@ -214,10 +219,17 @@ import { ModalShellComponent } from '../shared/modal-shell.component';
       color: #fde047;
     }
 
+    .badge-icon {
+      width: 13px;
+      height: 13px;
+      flex-shrink: 0;
+      display: block;
+    }
+
     .visual-toolbar {
       display: flex;
       align-items: center;
-      justify-content: space-between;
+      justify-content: flex-end;
       gap: 8px;
     }
 
@@ -276,6 +288,10 @@ import { ModalShellComponent } from '../shared/modal-shell.component';
       display: grid;
       grid-template-columns: repeat(4, minmax(0, 1fr));
       gap: 8px;
+    }
+
+    .stats-grid.three-col {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
     }
 
     .stat-tile {
@@ -428,19 +444,33 @@ import { ModalShellComponent } from '../shared/modal-shell.component';
         grid-template-columns: repeat(2, minmax(0, 1fr));
       }
 
-      .actions-bar {
-        flex-wrap: wrap;
+      .stats-grid.three-col {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
       }
 
-      .btn.primary,
-      .btn.secondary {
-        flex: 1 1 140px;
+      .stat-tile {
+        padding: 7px 8px;
+      }
+
+      .stat-value {
+        font-size: 0.9rem;
+      }
+    }
+
+    @media (max-height: 520px) and (orientation: landscape) {
+      .preview-box {
+        padding: 6px;
+      }
+
+      .preview-canvas {
+        max-height: 36dvh;
+        width: auto;
+        max-width: 100%;
       }
     }
   `,
 })
 export class SessionSummaryModalComponent {
-  private readonly summarySvc = inject(SessionSummaryService);
   private readonly renderer = inject(SessionCardRendererService);
 
   readonly project = input.required<TapestryProject>();
@@ -450,7 +480,6 @@ export class SessionSummaryModalComponent {
   readonly visualMode = signal<SummaryVisualMode>('strip');
   readonly copyingImage = signal(false);
   readonly imageFeedback = signal<string | null>(null);
-  readonly textFeedback = signal<string | null>(null);
 
   private readonly previewCanvas = viewChild<ElementRef<HTMLCanvasElement>>('previewCanvas');
 
@@ -490,17 +519,6 @@ export class SessionSummaryModalComponent {
     } finally {
       this.copyingImage.set(false);
     }
-  }
-
-  async onCopyText(): Promise<void> {
-    const text = this.summarySvc.generateEmojiText(this.project(), this.summary());
-    try {
-      await navigator.clipboard.writeText(text);
-      this.textFeedback.set('Copied Text!');
-    } catch {
-      this.textFeedback.set('Copy failed');
-    }
-    setTimeout(() => this.textFeedback.set(null), 2200);
   }
 
   async onDownloadPng(): Promise<void> {

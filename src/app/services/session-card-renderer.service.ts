@@ -1,5 +1,6 @@
 import { inject, Injectable } from '@angular/core';
 import {
+  SessionBadgeIcon,
   SessionSummaryData,
   StitchRange,
   SummaryVisualMode,
@@ -20,14 +21,14 @@ export class SessionCardRendererService {
   ): HTMLCanvasElement {
     const scale = 2;
     const cardW = 680;
-    const pad = 28;
+    const pad = 26;
     const innerW = cardW - pad * 2;
-    const visualH = mode === 'strip' ? 230 : 280;
+    const visualH = mode === 'strip' ? 248 : 290;
     const hasBadges = summary.badges.length > 0;
-    const headerH = hasBadges ? 82 : 56;
-    const statsH = 74;
-    const barH = 38;
-    const cardH = pad + headerH + 14 + visualH + 18 + statsH + 16 + barH + pad;
+    const headerH = hasBadges ? 76 : 50;
+    const statsH = 68;
+    const barH = 34;
+    const cardH = pad + headerH + 14 + visualH + 16 + statsH + 16 + barH + pad;
 
     const canvas = document.createElement('canvas');
     canvas.width = cardW * scale;
@@ -38,7 +39,7 @@ export class SessionCardRendererService {
     ctx.fillStyle = '#0d0d0f';
     ctx.fillRect(0, 0, cardW, cardH);
 
-    this.roundRect(ctx, 1, 1, cardW - 2, cardH - 2, 16);
+    this.roundRect(ctx, 1, 1, cardW - 2, cardH - 2, 14);
     ctx.fillStyle = '#141416';
     ctx.fill();
     ctx.strokeStyle = '#27272a';
@@ -50,7 +51,7 @@ export class SessionCardRendererService {
     ctx.fillStyle = '#f4f4f5';
     ctx.font = '700 20px system-ui, -apple-system, Segoe UI, sans-serif';
     ctx.textBaseline = 'top';
-    ctx.fillText(this.truncateText(ctx, summary.title, innerW - 140), pad, y);
+    ctx.fillText(this.truncateText(ctx, summary.title, innerW - 180), pad, y);
 
     ctx.textAlign = 'right';
     if (summary.xpEarned > 0) {
@@ -61,60 +62,58 @@ export class SessionCardRendererService {
       if (summary.levelLabel) {
         ctx.fillStyle = '#a1a1aa';
         ctx.font = '500 11px ui-monospace, SFMono-Regular, monospace';
-        ctx.fillText(summary.levelLabel, cardW - pad, y + 23);
+        ctx.fillText(summary.levelLabel, cardW - pad, y + 22);
       }
-    } else {
-      ctx.fillStyle = '#71717a';
-      ctx.font = '600 11px ui-monospace, SFMono-Regular, monospace';
-      ctx.fillText('TAPESTRY TRACKER', cardW - pad, y + 5);
     }
     ctx.textAlign = 'left';
 
     ctx.fillStyle = '#a1a1aa';
-    ctx.font = '500 13px system-ui, -apple-system, Segoe UI, sans-serif';
-    ctx.fillText(summary.subtitle, pad, y + 28);
+    ctx.font = '500 12.5px ui-monospace, SFMono-Regular, monospace';
+    ctx.fillText(summary.subtitle, pad, y + 27);
 
+    // Vector-icon badges (zero emojis)
     if (hasBadges) {
       let bx = pad;
-      const by = y + 52;
-      ctx.font = '600 11.5px system-ui, -apple-system, Segoe UI, sans-serif';
+      const by = y + 50;
+      ctx.font = '600 11px ui-monospace, SFMono-Regular, monospace';
       for (const badge of summary.badges.slice(0, 4)) {
-        const text = `${badge.icon} ${badge.label}`;
-        const tw = ctx.measureText(text).width;
-        const bw = tw + 18;
+        const tw = ctx.measureText(badge.label).width;
+        const bw = tw + 30;
         if (bx + bw > cardW - pad) break;
 
-        this.roundRect(ctx, bx, by, bw, 24, 12);
+        this.roundRect(ctx, bx, by, bw, 22, 11);
         ctx.fillStyle =
           badge.tone === 'gold'
-            ? 'rgba(250, 204, 21, 0.14)'
+            ? 'rgba(250, 204, 21, 0.12)'
             : badge.tone === 'accent'
-              ? 'rgba(74, 222, 128, 0.14)'
+              ? 'rgba(74, 222, 128, 0.12)'
               : '#27272a';
         ctx.fill();
         ctx.strokeStyle =
           badge.tone === 'gold'
-            ? 'rgba(250, 204, 21, 0.4)'
+            ? 'rgba(250, 204, 21, 0.38)'
             : badge.tone === 'accent'
-              ? 'rgba(74, 222, 128, 0.4)'
+              ? 'rgba(74, 222, 128, 0.38)'
               : '#3f3f46';
         ctx.lineWidth = 1;
         ctx.stroke();
 
-        ctx.fillStyle =
+        const fg =
           badge.tone === 'gold'
             ? '#fde047'
             : badge.tone === 'accent'
               ? '#86efac'
               : '#e4e4e7';
-        ctx.fillText(text, bx + 9, by + 6);
-        bx += bw + 8;
+        this.drawBadgeVectorIcon(ctx, badge.icon, bx + 11, by + 11, fg);
+        ctx.fillStyle = fg;
+        ctx.fillText(badge.label, bx + 21, by + 5.5);
+        bx += bw + 7;
       }
     }
 
-    // Visual Overview Box
+    // Visual Overview Frame
     y = pad + headerH + 14;
-    this.roundRect(ctx, pad, y, innerW, visualH, 12);
+    this.roundRect(ctx, pad, y, innerW, visualH, 10);
     ctx.fillStyle = '#09090b';
     ctx.fill();
     ctx.strokeStyle = '#27272a';
@@ -122,32 +121,32 @@ export class SessionCardRendererService {
     ctx.stroke();
 
     if (mode === 'strip') {
-      this.drawStripWithMinimap(ctx, project, summary, pad + 12, y + 12, innerW - 24, visualH - 24);
+      this.drawStripWithMinimap(ctx, project, summary, pad + 10, y + 10, innerW - 20, visualH - 20);
     } else {
       this.drawFullTapestryHighlight(
         ctx,
         project,
         summary,
-        pad + 12,
-        y + 12,
-        innerW - 24,
-        visualH - 24,
+        pad + 10,
+        y + 10,
+        innerW - 20,
+        visualH - 20,
       );
     }
 
-    // Stats Row
-    y += visualH + 18;
+    // Compact Stats Row (omit Time tile when untimed)
+    y += visualH + 16;
     const stats: Array<{ label: string; value: string; sub?: string }> = [
       {
         label: 'STITCHES',
         value: `+${summary.stitchCount.toLocaleString()}`,
         sub:
           summary.completedRowsCount > 0
-            ? `${summary.completedRowsCount} ${summary.completedRowsCount === 1 ? 'row' : 'rows'} done`
+            ? `${summary.completedRowsCount} ${summary.completedRowsCount === 1 ? 'row' : 'rows'}`
             : undefined,
       },
       {
-        label: 'ROWS WORKED',
+        label: 'ROWS',
         value:
           summary.minDisplayRow !== null && summary.maxDisplayRow !== null
             ? summary.minDisplayRow === summary.maxDisplayRow
@@ -155,26 +154,30 @@ export class SessionCardRendererService {
               : `R${summary.minDisplayRow}–R${summary.maxDisplayRow}`
             : '—',
       },
-      {
-        label: summary.durationMs >= 1000 ? 'TIME & PACE' : 'PACE',
-        value: summary.durationMs >= 1000 ? formatDuration(summary.durationMs) : 'Untimed',
-        sub: summary.stitchesPerHour ? `${summary.stitchesPerHour.toLocaleString()} st/hr` : undefined,
-      },
-      {
-        label: 'OVERALL',
-        value: `${summary.progressAfterPct.toFixed(1)}%`,
-        sub:
-          summary.etaHours !== null
-            ? formatEta(summary.etaHours)
-            : `+${summary.progressDeltaPct.toFixed(1)}%`,
-      },
     ];
+
+    if (summary.durationMs >= 1000) {
+      stats.push({
+        label: 'TIME',
+        value: formatDuration(summary.durationMs),
+        sub: summary.stitchesPerHour ? `${summary.stitchesPerHour.toLocaleString()}/h` : undefined,
+      });
+    }
+
+    stats.push({
+      label: 'DONE',
+      value: `${summary.progressAfterPct.toFixed(1)}%`,
+      sub:
+        summary.etaHours !== null
+          ? formatEta(summary.etaHours)
+          : `+${summary.progressDeltaPct.toFixed(1)}%`,
+    });
 
     const gap = 10;
     const colW = (innerW - gap * (stats.length - 1)) / stats.length;
     stats.forEach((st, idx) => {
       const sx = pad + idx * (colW + gap);
-      this.roundRect(ctx, sx, y, colW, statsH, 10);
+      this.roundRect(ctx, sx, y, colW, statsH, 9);
       ctx.fillStyle = '#18181b';
       ctx.fill();
       ctx.strokeStyle = '#27272a';
@@ -183,52 +186,52 @@ export class SessionCardRendererService {
 
       ctx.fillStyle = '#71717a';
       ctx.font = '600 10px ui-monospace, SFMono-Regular, monospace';
-      ctx.fillText(st.label, sx + 12, y + 11);
+      ctx.fillText(st.label, sx + 12, y + 10);
 
       ctx.fillStyle = '#f4f4f5';
       ctx.font = '700 18px system-ui, -apple-system, Segoe UI, sans-serif';
-      ctx.fillText(st.value, sx + 12, y + 29);
+      ctx.fillText(st.value, sx + 12, y + 27);
 
       if (st.sub) {
         ctx.fillStyle = '#4ade80';
         ctx.font = '500 11px ui-monospace, SFMono-Regular, monospace';
-        ctx.fillText(st.sub, sx + 12, y + 53);
+        ctx.fillText(st.sub, sx + 12, y + 49);
       }
     });
 
-    // Progress bar
+    // Bottom Progress Bar
     y += statsH + 16;
     ctx.fillStyle = '#a1a1aa';
     ctx.font = '500 11.5px ui-monospace, SFMono-Regular, monospace';
     ctx.fillText(
-      `Progress: ${summary.progressBeforePct.toFixed(1)}% → ${summary.progressAfterPct.toFixed(1)}% (+${summary.progressDeltaPct.toFixed(1)}%)`,
+      `${summary.progressBeforePct.toFixed(1)}% → ${summary.progressAfterPct.toFixed(1)}% (+${summary.progressDeltaPct.toFixed(1)}%)`,
       pad,
       y,
     );
     ctx.textAlign = 'right';
     ctx.fillStyle = '#71717a';
     ctx.fillText(
-      `${summary.endCompletedCount.toLocaleString()} / ${summary.totalStitches.toLocaleString()} st`,
+      `${summary.endCompletedCount.toLocaleString()} / ${summary.totalStitches.toLocaleString()}`,
       cardW - pad,
       y,
     );
     ctx.textAlign = 'left';
 
-    const trackY = y + 20;
-    const trackH = 10;
-    this.roundRect(ctx, pad, trackY, innerW, trackH, 5);
+    const trackY = y + 18;
+    const trackH = 9;
+    this.roundRect(ctx, pad, trackY, innerW, trackH, 4.5);
     ctx.fillStyle = '#27272a';
     ctx.fill();
 
     const beforeW = Math.max(0, Math.min(innerW, (summary.progressBeforePct / 100) * innerW));
     const afterW = Math.max(beforeW, Math.min(innerW, (summary.progressAfterPct / 100) * innerW));
     if (afterW > 0) {
-      this.roundRect(ctx, pad, trackY, afterW, trackH, 5);
+      this.roundRect(ctx, pad, trackY, afterW, trackH, 4.5);
       ctx.fillStyle = '#4ade80';
       ctx.fill();
     }
     if (beforeW > 0) {
-      this.roundRect(ctx, pad, trackY, beforeW, trackH, 5);
+      this.roundRect(ctx, pad, trackY, beforeW, trackH, 4.5);
       ctx.fillStyle = '#a1a1aa';
       ctx.fill();
     }
@@ -236,7 +239,11 @@ export class SessionCardRendererService {
     return canvas;
   }
 
-  /** Renders the zoomed session rows strip + mini full-tapestry locator side by side. */
+  /**
+   * Renders a zoomed Context Crop tightly framed around the exact (col, row) bounding box
+   * of worked stitches so even short partial-row sessions (e.g. 50-200 stitches on a 400-wide
+   * tapestry) are clearly visible, alongside a mini full-tapestry locator.
+   */
   drawStripWithMinimap(
     ctx: CanvasRenderingContext2D,
     project: TapestryProject,
@@ -246,40 +253,54 @@ export class SessionCardRendererService {
     w: number,
     h: number,
   ): void {
-    const miniW = Math.min(130, Math.floor(w * 0.24));
-    const gap = 14;
-    const stripW = w - miniW - gap;
+    const miniW = Math.min(138, Math.floor(w * 0.25));
+    const gap = 12;
+    const cropW = w - miniW - gap;
 
-    const visualRows = this.getTouchedVisualRows(project, summary.ranges);
-    if (visualRows.length === 0) {
+    const bounds = this.getSessionBounds(project, summary.ranges);
+    if (!bounds) {
       ctx.fillStyle = '#71717a';
-      ctx.font = '500 13px system-ui, sans-serif';
+      ctx.font = '500 12px ui-monospace, monospace';
       ctx.textAlign = 'center';
-      ctx.fillText('No stitches recorded in this session', x + stripW / 2, y + h / 2 - 6);
+      ctx.fillText('No stitches', x + cropW / 2, y + h / 2 - 6);
       ctx.textAlign = 'left';
     } else {
-      const minVRow = visualRows[0];
-      const maxVRow = visualRows[visualRows.length - 1];
-      const rowSpan = maxVRow - minVRow + 1;
+      const colSpan = bounds.maxCol - bounds.minCol + 1;
+      const rowSpan = bounds.maxVRow - bounds.minVRow + 1;
 
-      const labelOffset = 18;
-      const availH = h - labelOffset;
-      const cellSize = Math.max(1, Math.min(stripW / project.width, availH / rowSpan));
-      const gridW = cellSize * project.width;
-      const gridH = cellSize * rowSpan;
-      const ox = x + (stripW - gridW) / 2;
-      const oy = y + labelOffset + (availH - gridH) / 2;
+      // Tight horizontal window around worked columns (~12% padding on each side, min 8 cols)
+      const colPad = Math.max(8, Math.round(colSpan * 0.12));
+      let colStart = Math.max(0, bounds.minCol - colPad);
+      let colEnd = Math.min(project.width - 1, bounds.maxCol + colPad);
+      const targetCols = Math.min(project.width, Math.max(24, colEnd - colStart + 1));
+      if (colEnd - colStart + 1 < targetCols) {
+        const centerCol = (bounds.minCol + bounds.maxCol) / 2;
+        colStart = Math.max(0, Math.min(project.width - targetCols, Math.round(centerCol - targetCols / 2)));
+        colEnd = Math.min(project.width - 1, colStart + targetCols - 1);
+      }
+      const visibleCols = colEnd - colStart + 1;
 
-      ctx.fillStyle = '#71717a';
-      ctx.font = '600 10px ui-monospace, SFMono-Regular, monospace';
-      ctx.fillText(
-        `SESSION STITCHES (${rowSpan} ${rowSpan === 1 ? 'ROW' : 'ROWS'})`,
-        x,
-        y + 2,
+      // Square stitch cells filling the crop width; expand vertical context to fill height
+      const cellSize = Math.min(cropW / visibleCols, h / Math.max(rowSpan + 4, 1));
+      const desiredRows = Math.min(
+        project.height,
+        Math.max(rowSpan + 4, Math.floor(h / Math.max(cellSize, 0.5))),
       );
 
-      for (let vRow = minVRow; vRow <= maxVRow; vRow++) {
-        for (let col = 0; col < project.width; col++) {
+      const centerRow = (bounds.minVRow + bounds.maxVRow) / 2;
+      let winStart = Math.round(centerRow - desiredRows / 2);
+      winStart = Math.max(0, Math.min(project.height - desiredRows, winStart));
+      const winEnd = Math.min(project.height - 1, winStart + desiredRows - 1);
+      const visibleRows = winEnd - winStart + 1;
+
+      const finalCell = Math.min(cropW / visibleCols, h / visibleRows);
+      const gridW = finalCell * visibleCols;
+      const gridH = finalCell * visibleRows;
+      const ox = x + (cropW - gridW) / 2;
+      const oy = y + (h - gridH) / 2;
+
+      for (let vRow = winStart; vRow <= winEnd; vRow++) {
+        for (let col = colStart; col <= colEnd; col++) {
           const lin = this.engine.cellToLinear(
             vRow,
             col,
@@ -288,29 +309,47 @@ export class SessionCardRendererService {
             project.direction,
           );
           const inSession = isIndexInRanges(lin, summary.ranges);
+          const isDone = lin < summary.endCompletedCount;
           const rawIdx = project.grid[vRow * project.width + col] ?? 0;
           const effIdx = this.engine.resolveEffectiveColorIndex(project.colors, rawIdx);
           const hex = project.colors[effIdx]?.hex ?? '#52525b';
 
-          const cx = ox + col * cellSize;
-          const cy = oy + (vRow - minVRow) * cellSize;
+          const cx = ox + (col - colStart) * finalCell;
+          const cy = oy + (vRow - winStart) * finalCell;
 
-          ctx.globalAlpha = inSession ? 1 : 0.18;
+          if (inSession) {
+            ctx.globalAlpha = 1;
+          } else if (isDone) {
+            ctx.globalAlpha = 0.42;
+          } else {
+            ctx.globalAlpha = 0.16;
+          }
+
           ctx.fillStyle = hex;
-          ctx.fillRect(cx, cy, Math.ceil(cellSize), Math.ceil(cellSize));
+          ctx.fillRect(cx, cy, Math.ceil(finalCell), Math.ceil(finalCell));
 
-          if (cellSize >= 6) {
-            ctx.globalAlpha = inSession ? 0.25 : 0.08;
+          if (finalCell >= 5 && inSession) {
+            ctx.globalAlpha = 0.22;
             ctx.strokeStyle = '#09090b';
-            ctx.lineWidth = 0.75;
-            ctx.strokeRect(cx, cy, cellSize, cellSize);
+            ctx.lineWidth = 0.6;
+            ctx.strokeRect(cx, cy, finalCell, finalCell);
           }
         }
       }
       ctx.globalAlpha = 1;
+
+      // Crisp green frame tightly around the worked stitches (exact columns & rows)
+      const hlX = ox + (bounds.minCol - colStart) * finalCell;
+      const hlY = oy + (bounds.minVRow - winStart) * finalCell;
+      const hlW = colSpan * finalCell;
+      const hlH = rowSpan * finalCell;
+      ctx.strokeStyle = '#4ade80';
+      ctx.lineWidth = 1.6;
+      ctx.strokeRect(hlX - 1, hlY - 1, hlW + 2, hlH + 2);
     }
 
-    const divX = x + stripW + Math.floor(gap / 2);
+    // Divider
+    const divX = x + cropW + Math.floor(gap / 2);
     ctx.strokeStyle = '#27272a';
     ctx.lineWidth = 1;
     ctx.beginPath();
@@ -318,12 +357,9 @@ export class SessionCardRendererService {
     ctx.lineTo(divX, y + h - 4);
     ctx.stroke();
 
-    const mx = x + stripW + gap;
-    ctx.fillStyle = '#71717a';
-    ctx.font = '600 10px ui-monospace, SFMono-Regular, monospace';
-    ctx.fillText('FULL MAP', mx, y + 2);
-
-    this.drawFullTapestryHighlight(ctx, project, summary, mx, y + 18, miniW, h - 18, true);
+    // Right: Mini full-tapestry locator
+    const mx = x + cropW + gap;
+    this.drawFullTapestryHighlight(ctx, project, summary, mx, y, miniW, h, true);
   }
 
   /** Renders the full tapestry with prior stitches normal, session stitches bright/highlighted, unworked dimmed. */
@@ -346,6 +382,8 @@ export class SessionCardRendererService {
     ctx.fillStyle = '#18181b';
     ctx.fillRect(ox - 1, oy - 1, gridW + 2, gridH + 2);
 
+    let minHighlightX = Infinity;
+    let maxHighlightX = -Infinity;
     let minHighlightY = Infinity;
     let maxHighlightY = -Infinity;
 
@@ -369,6 +407,8 @@ export class SessionCardRendererService {
 
         if (inSession) {
           ctx.globalAlpha = 1;
+          minHighlightX = Math.min(minHighlightX, cx);
+          maxHighlightX = Math.max(maxHighlightX, cx + cellSize);
           minHighlightY = Math.min(minHighlightY, cy);
           maxHighlightY = Math.max(maxHighlightY, cy + cellSize);
         } else if (isDone) {
@@ -381,7 +421,7 @@ export class SessionCardRendererService {
         ctx.fillRect(cx, cy, Math.ceil(cellSize), Math.ceil(cellSize));
 
         if (!compact && cellSize >= 7 && inSession) {
-          ctx.globalAlpha = 0.25;
+          ctx.globalAlpha = 0.22;
           ctx.strokeStyle = '#09090b';
           ctx.lineWidth = 0.6;
           ctx.strokeRect(cx, cy, cellSize, cellSize);
@@ -393,11 +433,15 @@ export class SessionCardRendererService {
     if (minHighlightY < Infinity && maxHighlightY > -Infinity) {
       ctx.strokeStyle = '#4ade80';
       ctx.lineWidth = compact ? 1.5 : 2;
-      ctx.strokeRect(ox - 1, minHighlightY - 1, gridW + 2, maxHighlightY - minHighlightY + 2);
+      ctx.strokeRect(
+        minHighlightX - 1,
+        minHighlightY - 1,
+        maxHighlightX - minHighlightX + 2,
+        maxHighlightY - minHighlightY + 2,
+      );
     }
   }
 
-  /** Copies the rendered summary card PNG to the system clipboard. Returns 'copied' | 'downloaded'. */
   async copyCardImage(
     project: TapestryProject,
     summary: SessionSummaryData,
@@ -425,7 +469,6 @@ export class SessionCardRendererService {
     return 'downloaded';
   }
 
-  /** Downloads the rendered summary card as a PNG file. */
   async downloadCardImage(
     project: TapestryProject,
     summary: SessionSummaryData,
@@ -435,6 +478,64 @@ export class SessionCardRendererService {
     const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
     if (!blob) return;
     this.triggerDownload(blob, `${this.slugify(project.name)}-${summary.date}.png`);
+  }
+
+  private drawBadgeVectorIcon(
+    ctx: CanvasRenderingContext2D,
+    icon: SessionBadgeIcon,
+    cx: number,
+    cy: number,
+    color: string,
+  ): void {
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = 1.4;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    if (icon === 'milestone') {
+      ctx.beginPath();
+      ctx.arc(cx, cy, 4.5, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(cx, cy, 1.5, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (icon === 'streak' || icon === 'bolt') {
+      ctx.beginPath();
+      ctx.moveTo(cx + 0.5, cy - 4.5);
+      ctx.lineTo(cx - 3, cy + 0.5);
+      ctx.lineTo(cx, cy + 0.5);
+      ctx.lineTo(cx - 0.5, cy + 4.5);
+      ctx.lineTo(cx + 3, cy - 0.5);
+      ctx.lineTo(cx, cy - 0.5);
+      ctx.closePath();
+      ctx.stroke();
+    } else if (icon === 'trophy') {
+      ctx.beginPath();
+      ctx.moveTo(cx - 3.5, cy - 3.5);
+      ctx.lineTo(cx + 3.5, cy - 3.5);
+      ctx.lineTo(cx + 2, cy + 1);
+      ctx.lineTo(cx - 2, cy + 1);
+      ctx.closePath();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(cx, cy + 1);
+      ctx.lineTo(cx, cy + 4);
+      ctx.moveTo(cx - 2.5, cy + 4);
+      ctx.lineTo(cx + 2.5, cy + 4);
+      ctx.stroke();
+    } else {
+      ctx.beginPath();
+      ctx.arc(cx, cy, 4.2, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - 2.2);
+      ctx.lineTo(cx, cy);
+      ctx.lineTo(cx + 1.8, cy + 1);
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   private triggerDownload(blob: Blob, filename: string): void {
@@ -448,20 +549,34 @@ export class SessionCardRendererService {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
-  private getTouchedVisualRows(project: TapestryProject, ranges: StitchRange[]): number[] {
-    const set = new Set<number>();
-    const isBottomUp = project.direction.startsWith('bottom-up');
+  private getSessionBounds(
+    project: TapestryProject,
+    ranges: StitchRange[],
+  ): { minCol: number; maxCol: number; minVRow: number; maxVRow: number } | null {
+    if (ranges.length === 0) return null;
+    let minCol = project.width - 1;
+    let maxCol = 0;
+    let minVRow = project.height - 1;
+    let maxVRow = 0;
+    let found = false;
+
     for (const r of ranges) {
       const startRow = Math.floor(r.start / project.width);
       const endRow = Math.floor((r.end - 1) / project.width);
       for (let sr = startRow; sr <= endRow; sr++) {
-        const vRow = isBottomUp ? project.height - 1 - sr : sr;
-        if (vRow >= 0 && vRow < project.height) {
-          set.add(vRow);
-        }
+        const rowStartLin = Math.max(r.start, sr * project.width);
+        const rowEndLin = Math.min(r.end - 1, (sr + 1) * project.width - 1);
+        const c1 = this.engine.linearToCell(rowStartLin, project.width, project.height, project.direction);
+        const c2 = this.engine.linearToCell(rowEndLin, project.width, project.height, project.direction);
+        minCol = Math.min(minCol, c1.col, c2.col);
+        maxCol = Math.max(maxCol, c1.col, c2.col);
+        minVRow = Math.min(minVRow, c1.row);
+        maxVRow = Math.max(maxVRow, c1.row);
+        found = true;
       }
     }
-    return Array.from(set).sort((a, b) => a - b);
+
+    return found ? { minCol, maxCol, minVRow, maxVRow } : null;
   }
 
   private roundRect(
