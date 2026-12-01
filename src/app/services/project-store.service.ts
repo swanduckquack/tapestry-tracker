@@ -226,6 +226,15 @@ export class ProjectStoreService {
     this.patchActiveProject({ completedCount: clamped });
   }
 
+  /** Advances progress only if targetCount is ahead of current completedCount (for batch logging). */
+  advanceProgressIfAhead(targetCount: number): void {
+    const project = this.activeProject();
+    if (!project) return;
+    const clamped = Math.max(0, Math.min(targetCount, project.width * project.height));
+    if (clamped <= project.completedCount) return;
+    this.jumpToCount(clamped);
+  }
+
   updateProjectSettings(patch: {
     direction?: StitchDirection;
     maxChunkStitches?: number;

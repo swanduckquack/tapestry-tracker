@@ -254,6 +254,54 @@ export class SessionStoreService {
     return session;
   }
 
+  /** Logs a manual batch session for an arbitrary stitch range [startIndex, endIndex) with zero XP. */
+  logBatchSession(params: {
+    projectId: string;
+    startIndex: number;
+    endIndex: number;
+    date?: string;
+    durationMs?: number;
+  }): StitchSession | null {
+    const start = Math.max(0, Math.floor(Math.min(params.startIndex, params.endIndex)));
+    const end = Math.max(0, Math.floor(Math.max(params.startIndex, params.endIndex)));
+    if (end <= start) return null;
+
+    const today = toLocalDateString();
+    const date = params.date && /^\d{4}-\d{2}-\d{2}$/.test(params.date) ? params.date : today;
+    const durationMs = Math.max(0, Math.round(params.durationMs ?? 0));
+
+    const now = new Date();
+    let endedAtDate = now;
+    if (date !== today) {
+      const [y, m, d] = date.split('-').map(Number);
+      endedAtDate = new Date(y, m - 1, d, 12, 0, 0);
+    }
+    const startedAtDate = new Date(endedAtDate.getTime() - durationMs);
+
+    const ranges = mergeRanges([{ start, end }]);
+    const session: StitchSession = {
+      id: generateUuid(),
+      projectId: params.projectId,
+      kind: 'timed',
+      date,
+      startedAt: startedAtDate.toISOString(),
+      endedAt: endedAtDate.toISOString(),
+      durationMs,
+      ranges,
+      stitchCount: countRanges(ranges),
+      startCompletedCount: start,
+      endCompletedCount: end,
+      xpEarned: 0,
+      peakMultiplier: 1,
+      updatedAt: now.toISOString(),
+    };
+
+    this.sessions.update((list) => [session, ...list]);
+    this.saveSessionsToLocal();
+    this.syncSessionToSupabase(session);
+    return session;
+  }
+
   /** Discard active session without saving a timed record (moves any stitches to today's daily log). */
   discardActiveSession(): void {
     const active = this.activeSession();

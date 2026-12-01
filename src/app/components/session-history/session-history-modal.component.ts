@@ -58,11 +58,17 @@ import { ActivityHeatmapComponent } from './activity-heatmap.component';
             <svg class="mini-icon" viewBox="0 0 14 14" fill="currentColor">
               <path d="M3.5 2.5l8 4.5-8 4.5V2.5z" />
             </svg>
-            Start Timed Session
+            Start Session
+          </button>
+          <button type="button" class="pill-btn" (click)="batchLogClicked.emit()">
+            <svg class="mini-icon" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6">
+              <path d="M7 2.5v9M2.5 7h9" stroke-linecap="round" />
+            </svg>
+            Log Range
           </button>
           @if (todayGroup(); as today) {
             <button type="button" class="pill-btn" (click)="daySelected.emit(today)">
-              Today's Summary (+{{ today.totalStitches.toLocaleString() }})
+              Today (+{{ today.totalStitches.toLocaleString() }})
             </button>
           }
         </div>
@@ -431,6 +437,7 @@ export class SessionHistoryModalComponent {
   readonly closed = output<void>();
   readonly startSessionClicked = output<void>();
   readonly endSessionClicked = output<void>();
+  readonly batchLogClicked = output<void>();
   readonly daySelected = output<DayGroupSummary>();
   readonly sessionSelected = output<StitchSession>();
 

@@ -78,6 +78,20 @@ import { SectionEngineService } from '../../services/section-engine.service';
             <path d="M2.5 7.5L13.5 2.5l-5 11-1.5-4.5-4.5-1.5Z" stroke-linejoin="round" />
           </svg>
         </button>
+        <button
+          type="button"
+          class="tool-btn"
+          [class.active]="rangeMode()"
+          (click)="toggleRangeMode()"
+          title="Select range to log batch session"
+          aria-label="Select range"
+        >
+          <svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+            <circle cx="3.5" cy="11.5" r="1.8" />
+            <circle cx="12.5" cy="4.5" r="1.8" />
+            <path d="M5 10.3L11 5.7" stroke-linecap="round" />
+          </svg>
+        </button>
       </div>
 
       <div
@@ -101,7 +115,33 @@ import { SectionEngineService } from '../../services/section-engine.service';
         </div>
       </div>
 
-      @if (inspectedCell(); as cell) {
+      @if (rangeMode()) {
+        <div class="inspect-pill range-pill">
+          @if (selectedRange(); as r) {
+            <span class="range-count">+{{ r.count.toLocaleString() }} st</span>
+            <span class="inspect-coords">
+              {{ r.minRow === r.maxRow ? 'R' + r.minRow : 'R' + r.minRow + '–R' + r.maxRow }}
+            </span>
+            <button
+              type="button"
+              class="log-range-btn"
+              (click)="confirmRangeLog()"
+              title="Log batch session"
+            >
+              Log
+            </button>
+          } @else if (rangeAnchor(); as a) {
+            <span class="inspect-coords">R{{ a.displayRow }} · C{{ a.col + 1 }} → tap end</span>
+          } @else {
+            <span class="inspect-coords">Tap start stitch</span>
+          }
+          <button type="button" class="close-btn" (click)="cancelRangeMode()" title="Cancel" aria-label="Cancel">
+            <svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6">
+              <path d="M4 4l8 8M12 4l-8 8" stroke-linecap="round" />
+            </svg>
+          </button>
+        </div>
+      } @else if (inspectedCell(); as cell) {
         <div class="inspect-pill">
           <span class="swatch" [style.background]="cell.hex"></span>
           <span class="inspect-coords">R{{ cell.displayRow }} · C{{ cell.col + 1 }}</span>
@@ -249,6 +289,33 @@ import { SectionEngineService } from '../../services/section-engine.service';
       white-space: nowrap;
     }
 
+    .range-pill {
+      border-color: rgba(74, 222, 128, 0.45);
+    }
+
+    .range-count {
+      font-size: 0.78rem;
+      font-weight: 700;
+      font-family: ui-monospace, monospace;
+      color: #4ade80;
+      white-space: nowrap;
+    }
+
+    .log-range-btn {
+      background: #f4f4f5;
+      color: #09090b;
+      border: none;
+      border-radius: 999px;
+      padding: 4px 11px;
+      font-size: 0.74rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .log-range-btn:hover {
+      background: #e4e4e7;
+    }
+
     .swatch {
       width: 16px;
       height: 16px;
@@ -316,6 +383,33 @@ export class TapestryCanvasComponent implements AfterViewInit, OnDestroy {
   readonly sections = input<StitchSection[]>([]);
   readonly rowGlowEvent = input<{ visualRow: number; seq: number } | null>(null);
   readonly jumpRequested = output<number>();
+  readonly rangeLogRequested = output<{ startIndex: number; endIndex: number }>();
+
+  readonly rangeMode = signal(false);
+  readonly rangeAnchor = signal<{
+    row: number;
+    col: number;
+    displayRow: number;
+    linearIndex: number;
+  } | null>(null);
+  readonly rangeTarget = signal<{
+    row: number;
+    col: number;
+    displayRow: number;
+    linearIndex: number;
+  } | null>(null);
+
+  readonly selectedRange = computed(() => {
+    const a = this.rangeAnchor();
+    const b = this.rangeTarget();
+    if (!a || !b) return null;
+    const startIndex = Math.min(a.linearIndex, b.linearIndex);
+    const endIndex = Math.max(a.linearIndex, b.linearIndex) + 1;
+    const width = this.project().width;
+    const minRow = Math.floor(startIndex / width) + 1;
+    const maxRow = Math.floor((endIndex - 1) / width) + 1;
+    return { startIndex, endIndex, count: endIndex - startIndex, minRow, maxRow };
+  });
 
   @ViewChild('viewport') viewportRef!: ElementRef<HTMLDivElement>;
   @ViewChild('canvas') canvasRef!: ElementRef<HTMLCanvasElement>;
@@ -602,6 +696,32 @@ export class TapestryCanvasComponent implements AfterViewInit, OnDestroy {
     this.clearSelection();
   }
 
+  toggleRangeMode(): void {
+    if (this.rangeMode()) {
+      this.cancelRangeMode();
+    } else {
+      this.inspectedCell.set(null);
+      this.rangeMode.set(true);
+      this.rangeAnchor.set(null);
+      this.rangeTarget.set(null);
+      this.scheduleDraw();
+    }
+  }
+
+  cancelRangeMode(): void {
+    this.rangeMode.set(false);
+    this.rangeAnchor.set(null);
+    this.rangeTarget.set(null);
+    this.scheduleDraw();
+  }
+
+  confirmRangeLog(): void {
+    const range = this.selectedRange();
+    if (!range) return;
+    this.rangeLogRequested.emit({ startIndex: range.startIndex, endIndex: range.endIndex });
+    this.cancelRangeMode();
+  }
+
   clearSelection(): void {
     this.inspectedCell.set(null);
     this.scheduleDraw();
@@ -610,6 +730,12 @@ export class TapestryCanvasComponent implements AfterViewInit, OnDestroy {
   onKeyDown(event: KeyboardEvent): void {
     const tag = (event.target as HTMLElement | null)?.tagName?.toLowerCase();
     if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+
+    if (event.key === 'Escape' && this.rangeMode()) {
+      event.preventDefault();
+      this.cancelRangeMode();
+      return;
+    }
 
     if (event.key === 'Escape' && this.inspectedCell()) {
       event.preventDefault();
@@ -692,7 +818,25 @@ export class TapestryCanvasComponent implements AfterViewInit, OnDestroy {
 
     const proj = this.project();
     if (col < 0 || col >= proj.width || row < 0 || row >= proj.height) {
-      this.clearSelection();
+      if (!this.rangeMode()) {
+        this.clearSelection();
+      }
+      return;
+    }
+
+    if (this.rangeMode()) {
+      const linearIndex = this.engine.cellToLinear(row, col, proj.width, proj.height, proj.direction);
+      const isBottomUp = proj.direction.startsWith('bottom-up');
+      const displayRow = isBottomUp ? proj.height - row : row + 1;
+      const pt = { row, col, displayRow, linearIndex };
+
+      if (!this.rangeAnchor() || this.rangeTarget()) {
+        this.rangeAnchor.set(pt);
+        this.rangeTarget.set(null);
+      } else {
+        this.rangeTarget.set(pt);
+      }
+      this.scheduleDraw();
       return;
     }
 
@@ -905,6 +1049,40 @@ export class TapestryCanvasComponent implements AfterViewInit, OnDestroy {
       ctx.strokeStyle = '#facc15';
       ctx.lineWidth = 2.5;
       ctx.strokeRect(sx - 1.5, sy - 1.5, size + 3, size + 3);
+    }
+
+    // 5b. Highlight Point A -> Point B batch range selection
+    if (this.rangeMode()) {
+      const range = this.selectedRange();
+      if (range) {
+        const startRow = Math.floor(range.startIndex / proj.width);
+        const endRow = Math.floor((range.endIndex - 1) / proj.width);
+        ctx.fillStyle = 'rgba(74, 222, 128, 0.34)';
+        for (let sr = startRow; sr <= endRow; sr++) {
+          const rStart = Math.max(range.startIndex, sr * proj.width);
+          const rEnd = Math.min(range.endIndex - 1, (sr + 1) * proj.width - 1);
+          const c1 = this.engine.linearToCell(rStart, proj.width, proj.height, proj.direction);
+          const c2 = this.engine.linearToCell(rEnd, proj.width, proj.height, proj.direction);
+          const minC = Math.min(c1.col, c2.col);
+          const maxC = Math.max(c1.col, c2.col);
+          ctx.fillRect(
+            this.offsetX + minC * this.scale,
+            this.offsetY + c1.row * this.scale,
+            (maxC - minC + 1) * this.scale,
+            Math.max(2, this.scale),
+          );
+        }
+      }
+
+      for (const pt of [this.rangeAnchor(), this.rangeTarget()]) {
+        if (!pt) continue;
+        const px = this.offsetX + pt.col * this.scale;
+        const py = this.offsetY + pt.row * this.scale;
+        const size = Math.max(5, this.scale);
+        ctx.strokeStyle = '#4ade80';
+        ctx.lineWidth = 2.2;
+        ctx.strokeRect(px - 1, py - 1, size + 2, size + 2);
+      }
     }
 
     // 6. Subtle Tetris-style cascading row-clear glow animation

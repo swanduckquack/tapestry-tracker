@@ -142,4 +142,22 @@ describe('Session tracking & summary utilities', () => {
     expect(formatEta(0.5)).toBe('~30m left');
     expect(formatEta(2.5)).toBe('~2h 30m left');
   });
+
+  it('logs a manual batch session for a custom range with custom date and zero XP', () => {
+    const store = TestBed.inject(SessionStoreService);
+    const created = store.logBatchSession({
+      projectId: 'proj-1',
+      startIndex: 40,
+      endIndex: 120,
+      date: '2026-11-28',
+      durationMs: 3_600_000,
+    });
+
+    expect(created).not.toBeNull();
+    expect(created!.stitchCount).toBe(80);
+    expect(created!.date).toBe('2026-11-28');
+    expect(created!.xpEarned).toBe(0);
+    expect(created!.durationMs).toBe(3_600_000);
+    expect(store.getDayGroups('proj-1')[0].totalStitches).toBe(80);
+  });
 });

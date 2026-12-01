@@ -11,6 +11,10 @@ import { ColorLegendModalComponent } from './components/color-legend/color-legen
 import { GamificationModalComponent } from './components/gamification/gamification-modal.component';
 import { ImportModalComponent } from './components/import-modal/import-modal.component';
 import { SectionQueueComponent } from './components/section-queue/section-queue.component';
+import {
+  BatchSessionModalComponent,
+  BatchSessionSubmit,
+} from './components/session-history/batch-session-modal.component';
 import { SessionHistoryModalComponent } from './components/session-history/session-history-modal.component';
 import { SessionSummaryModalComponent } from './components/session-summary/session-summary-modal.component';
 import { TapestryCanvasComponent } from './components/tapestry-canvas/tapestry-canvas.component';
@@ -38,6 +42,7 @@ import { SessionSummaryService } from './services/session-summary.service';
     AuthSyncModalComponent,
     SessionHistoryModalComponent,
     SessionSummaryModalComponent,
+    BatchSessionModalComponent,
     GamificationModalComponent,
   ],
   template: `
@@ -62,6 +67,7 @@ import { SessionSummaryService } from './services/session-summary.service';
                 [sections]="store.upcomingSections()"
                 [rowGlowEvent]="rowGlowEvent()"
                 (jumpRequested)="store.jumpToCount($event)"
+                (rangeLogRequested)="openBatchModal($event)"
               />
             </section>
 
@@ -176,8 +182,20 @@ import { SessionSummaryService } from './services/session-summary.service';
           (closed)="showSessions.set(false)"
           (startSessionClicked)="startActiveSession()"
           (endSessionClicked)="endActiveSession()"
+          (batchLogClicked)="openBatchModal(null)"
           (daySelected)="openDaySummary($event)"
           (sessionSelected)="openSessionSummary($event)"
+        />
+      }
+    }
+
+    @defer (when showBatchModal()) {
+      @if (showBatchModal() && store.activeProject(); as project) {
+        <app-batch-session-modal
+          [project]="project"
+          [presetRange]="batchPresetRange()"
+          (closed)="showBatchModal.set(false)"
+          (submitted)="onBatchSubmitted($event)"
         />
       }
     }
@@ -415,6 +433,8 @@ export class App {
   readonly showLegend = signal(false);
   readonly showAuth = signal(false);
   readonly showSessions = signal(false);
+  readonly showBatchModal = signal(false);
+  readonly batchPresetRange = signal<{ startIndex: number; endIndex: number } | null>(null);
   readonly showGamification = signal(false);
   readonly activeSummary = signal<SessionSummaryData | null>(null);
   readonly gameToast = signal<GamificationToast | null>(null);
@@ -503,12 +523,36 @@ export class App {
     );
   }
 
+  openBatchModal(preset: { startIndex: number; endIndex: number } | null): void {
+    this.batchPresetRange.set(preset);
+    this.showBatchModal.set(true);
+  }
+
+  onBatchSubmitted(ev: BatchSessionSubmit): void {
+    const project = this.store.activeProject();
+    this.showBatchModal.set(false);
+    if (!project) return;
+
+    const created = this.sessionStore.logBatchSession({
+      projectId: project.id,
+      startIndex: ev.startIndex,
+      endIndex: ev.endIndex,
+      date: ev.date,
+      durationMs: ev.durationMs,
+    });
+    this.store.advanceProgressIfAhead(ev.endIndex);
+    if (created) {
+      this.openSessionSummary(created);
+    }
+  }
+
   onKeyDown(event: KeyboardEvent): void {
     if (
       this.showImport() ||
       this.showLegend() ||
       this.showAuth() ||
       this.showSessions() ||
+      this.showBatchModal() ||
       this.showGamification() ||
       this.activeSummary() !== null
     ) {
