@@ -240,9 +240,10 @@ export class SessionCardRendererService {
   }
 
   /**
-   * Renders a zoomed Context Crop tightly framed around the exact (col, row) bounding box
-   * of worked stitches so even short partial-row sessions (e.g. 50-200 stitches on a 400-wide
-   * tapestry) are clearly visible, alongside a mini full-tapestry locator.
+   * Renders a full-width Color Spotlight crop tightly framed around the worked stitches:
+   * - ONLY session stitches render in 100% full color
+   * - Earlier completed stitches render in muted grayscale; unworked stitches in faint grayscale
+   * - Crisp row ticks (e.g. R40 / R32) sit in the left margin, never covering any stitches
    */
   drawStripWithMinimap(
     ctx: CanvasRenderingContext2D,
@@ -253,116 +254,106 @@ export class SessionCardRendererService {
     w: number,
     h: number,
   ): void {
-    const miniW = Math.min(138, Math.floor(w * 0.25));
-    const gap = 12;
-    const cropW = w - miniW - gap;
-
     const bounds = this.getSessionBounds(project, summary.ranges);
     if (!bounds) {
       ctx.fillStyle = '#71717a';
       ctx.font = '500 12px ui-monospace, monospace';
       ctx.textAlign = 'center';
-      ctx.fillText('No stitches', x + cropW / 2, y + h / 2 - 6);
+      ctx.fillText('No stitches', x + w / 2, y + h / 2 - 6);
       ctx.textAlign = 'left';
-    } else {
-      const colSpan = bounds.maxCol - bounds.minCol + 1;
-      const rowSpan = bounds.maxVRow - bounds.minVRow + 1;
-
-      // Tight horizontal window around worked columns (~12% padding on each side, min 8 cols)
-      const colPad = Math.max(8, Math.round(colSpan * 0.12));
-      let colStart = Math.max(0, bounds.minCol - colPad);
-      let colEnd = Math.min(project.width - 1, bounds.maxCol + colPad);
-      const targetCols = Math.min(project.width, Math.max(24, colEnd - colStart + 1));
-      if (colEnd - colStart + 1 < targetCols) {
-        const centerCol = (bounds.minCol + bounds.maxCol) / 2;
-        colStart = Math.max(0, Math.min(project.width - targetCols, Math.round(centerCol - targetCols / 2)));
-        colEnd = Math.min(project.width - 1, colStart + targetCols - 1);
-      }
-      const visibleCols = colEnd - colStart + 1;
-
-      // Square stitch cells filling the crop width; expand vertical context to fill height
-      const cellSize = Math.min(cropW / visibleCols, h / Math.max(rowSpan + 4, 1));
-      const desiredRows = Math.min(
-        project.height,
-        Math.max(rowSpan + 4, Math.floor(h / Math.max(cellSize, 0.5))),
-      );
-
-      const centerRow = (bounds.minVRow + bounds.maxVRow) / 2;
-      let winStart = Math.round(centerRow - desiredRows / 2);
-      winStart = Math.max(0, Math.min(project.height - desiredRows, winStart));
-      const winEnd = Math.min(project.height - 1, winStart + desiredRows - 1);
-      const visibleRows = winEnd - winStart + 1;
-
-      const finalCell = Math.min(cropW / visibleCols, h / visibleRows);
-      const gridW = finalCell * visibleCols;
-      const gridH = finalCell * visibleRows;
-      const ox = x + (cropW - gridW) / 2;
-      const oy = y + (h - gridH) / 2;
-
-      for (let vRow = winStart; vRow <= winEnd; vRow++) {
-        for (let col = colStart; col <= colEnd; col++) {
-          const lin = this.engine.cellToLinear(
-            vRow,
-            col,
-            project.width,
-            project.height,
-            project.direction,
-          );
-          const inSession = isIndexInRanges(lin, summary.ranges);
-          const isDone = lin < summary.endCompletedCount;
-          const rawIdx = project.grid[vRow * project.width + col] ?? 0;
-          const effIdx = this.engine.resolveEffectiveColorIndex(project.colors, rawIdx);
-          const hex = project.colors[effIdx]?.hex ?? '#52525b';
-
-          const cx = ox + (col - colStart) * finalCell;
-          const cy = oy + (vRow - winStart) * finalCell;
-
-          if (inSession) {
-            ctx.globalAlpha = 1;
-          } else if (isDone) {
-            ctx.globalAlpha = 0.42;
-          } else {
-            ctx.globalAlpha = 0.16;
-          }
-
-          ctx.fillStyle = hex;
-          ctx.fillRect(cx, cy, Math.ceil(finalCell), Math.ceil(finalCell));
-
-          if (finalCell >= 5 && inSession) {
-            ctx.globalAlpha = 0.22;
-            ctx.strokeStyle = '#09090b';
-            ctx.lineWidth = 0.6;
-            ctx.strokeRect(cx, cy, finalCell, finalCell);
-          }
-        }
-      }
-      ctx.globalAlpha = 1;
-
-      // Crisp green frame tightly around the worked stitches (exact columns & rows)
-      const hlX = ox + (bounds.minCol - colStart) * finalCell;
-      const hlY = oy + (bounds.minVRow - winStart) * finalCell;
-      const hlW = colSpan * finalCell;
-      const hlH = rowSpan * finalCell;
-      ctx.strokeStyle = '#4ade80';
-      ctx.lineWidth = 1.6;
-      ctx.strokeRect(hlX - 1, hlY - 1, hlW + 2, hlH + 2);
+      return;
     }
 
-    // Divider
-    const divX = x + cropW + Math.floor(gap / 2);
-    ctx.strokeStyle = '#27272a';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(divX, y + 4);
-    ctx.lineTo(divX, y + h - 4);
-    ctx.stroke();
+    const marginL = 38;
+    const cropX = x + marginL;
+    const cropW = Math.max(40, w - marginL - 6);
 
-    // Right: Mini full-tapestry locator
-    const mx = x + cropW + gap;
-    this.drawFullTapestryHighlight(ctx, project, summary, mx, y, miniW, h, true);
+    const colSpan = bounds.maxCol - bounds.minCol + 1;
+    const rowSpan = bounds.maxVRow - bounds.minVRow + 1;
+
+    // Tight horizontal window around worked columns (~10% padding on each side, min 6 cols)
+    const colPad = Math.max(6, Math.round(colSpan * 0.1));
+    let colStart = Math.max(0, bounds.minCol - colPad);
+    let colEnd = Math.min(project.width - 1, bounds.maxCol + colPad);
+    const targetCols = Math.min(project.width, Math.max(24, colEnd - colStart + 1));
+    if (colEnd - colStart + 1 < targetCols) {
+      const centerCol = (bounds.minCol + bounds.maxCol) / 2;
+      colStart = Math.max(
+        0,
+        Math.min(project.width - targetCols, Math.round(centerCol - targetCols / 2)),
+      );
+      colEnd = Math.min(project.width - 1, colStart + targetCols - 1);
+    }
+    const visibleCols = colEnd - colStart + 1;
+
+    // Square stitch cells filling the full crop width; expand vertical context to fill height
+    const cellSize = Math.min(cropW / visibleCols, h / Math.max(rowSpan + 4, 1));
+    const desiredRows = Math.min(
+      project.height,
+      Math.max(rowSpan + 4, Math.floor(h / Math.max(cellSize, 0.5))),
+    );
+
+    const centerRow = (bounds.minVRow + bounds.maxVRow) / 2;
+    let winStart = Math.round(centerRow - desiredRows / 2);
+    winStart = Math.max(0, Math.min(project.height - desiredRows, winStart));
+    const winEnd = Math.min(project.height - 1, winStart + desiredRows - 1);
+    const visibleRows = winEnd - winStart + 1;
+
+    const finalCell = Math.min(cropW / visibleCols, h / visibleRows);
+    const gridW = finalCell * visibleCols;
+    const gridH = finalCell * visibleRows;
+    const ox = cropX + (cropW - gridW) / 2;
+    const oy = y + (h - gridH) / 2;
+
+    const colorCache = this.buildColorPaletteCache(project);
+
+    for (let vRow = winStart; vRow <= winEnd; vRow++) {
+      for (let col = colStart; col <= colEnd; col++) {
+        const lin = this.engine.cellToLinear(
+          vRow,
+          col,
+          project.width,
+          project.height,
+          project.direction,
+        );
+        const inSession = isIndexInRanges(lin, summary.ranges);
+        const isDone = lin < summary.endCompletedCount;
+        const rawIdx = project.grid[vRow * project.width + col] ?? 0;
+        const entry = colorCache[rawIdx] ?? { hex: '#52525b', gray: '#52525b' };
+
+        const cx = ox + (col - colStart) * finalCell;
+        const cy = oy + (vRow - winStart) * finalCell;
+
+        if (inSession) {
+          ctx.globalAlpha = 1;
+          ctx.fillStyle = entry.hex;
+        } else if (isDone) {
+          ctx.globalAlpha = 0.28;
+          ctx.fillStyle = entry.gray;
+        } else {
+          ctx.globalAlpha = 0.13;
+          ctx.fillStyle = entry.gray;
+        }
+
+        ctx.fillRect(cx, cy, Math.ceil(finalCell), Math.ceil(finalCell));
+
+        if (finalCell >= 5 && inSession) {
+          ctx.globalAlpha = 0.22;
+          ctx.strokeStyle = '#09090b';
+          ctx.lineWidth = 0.6;
+          ctx.strokeRect(cx, cy, finalCell, finalCell);
+        }
+      }
+    }
+    ctx.globalAlpha = 1;
+
+    // Subtle margin row ticks outside the left edge (never overlapping stitches)
+    const hlTopY = oy + (bounds.minVRow - winStart) * finalCell;
+    const hlBotY = oy + (bounds.maxVRow - winStart + 1) * finalCell;
+    this.drawRowMarginTicks(ctx, ox, hlTopY, hlBotY, project, bounds);
   }
 
-  /** Renders the full tapestry with prior stitches normal, session stitches bright/highlighted, unworked dimmed. */
+  /** Renders the full tapestry with Color Spotlight (session full color, rest muted grayscale). */
   drawFullTapestryHighlight(
     ctx: CanvasRenderingContext2D,
     project: TapestryProject,
@@ -373,19 +364,15 @@ export class SessionCardRendererService {
     h: number,
     compact = false,
   ): void {
-    const cellSize = Math.min(w / project.width, h / project.height);
+    const marginL = compact ? 0 : 38;
+    const availW = Math.max(20, w - marginL);
+    const cellSize = Math.min(availW / project.width, h / project.height);
     const gridW = cellSize * project.width;
     const gridH = cellSize * project.height;
-    const ox = x + (w - gridW) / 2;
+    const ox = x + marginL + (availW - gridW) / 2;
     const oy = y + (h - gridH) / 2;
 
-    ctx.fillStyle = '#18181b';
-    ctx.fillRect(ox - 1, oy - 1, gridW + 2, gridH + 2);
-
-    let minHighlightX = Infinity;
-    let maxHighlightX = -Infinity;
-    let minHighlightY = Infinity;
-    let maxHighlightY = -Infinity;
+    const colorCache = this.buildColorPaletteCache(project);
 
     for (let vRow = 0; vRow < project.height; vRow++) {
       for (let col = 0; col < project.width; col++) {
@@ -399,25 +386,22 @@ export class SessionCardRendererService {
         const inSession = isIndexInRanges(lin, summary.ranges);
         const isDone = lin < summary.endCompletedCount;
         const rawIdx = project.grid[vRow * project.width + col] ?? 0;
-        const effIdx = this.engine.resolveEffectiveColorIndex(project.colors, rawIdx);
-        const hex = project.colors[effIdx]?.hex ?? '#52525b';
+        const entry = colorCache[rawIdx] ?? { hex: '#52525b', gray: '#52525b' };
 
         const cx = ox + col * cellSize;
         const cy = oy + vRow * cellSize;
 
         if (inSession) {
           ctx.globalAlpha = 1;
-          minHighlightX = Math.min(minHighlightX, cx);
-          maxHighlightX = Math.max(maxHighlightX, cx + cellSize);
-          minHighlightY = Math.min(minHighlightY, cy);
-          maxHighlightY = Math.max(maxHighlightY, cy + cellSize);
+          ctx.fillStyle = entry.hex;
         } else if (isDone) {
-          ctx.globalAlpha = 0.55;
+          ctx.globalAlpha = 0.34;
+          ctx.fillStyle = entry.gray;
         } else {
-          ctx.globalAlpha = 0.16;
+          ctx.globalAlpha = 0.12;
+          ctx.fillStyle = entry.gray;
         }
 
-        ctx.fillStyle = hex;
         ctx.fillRect(cx, cy, Math.ceil(cellSize), Math.ceil(cellSize));
 
         if (!compact && cellSize >= 7 && inSession) {
@@ -430,16 +414,71 @@ export class SessionCardRendererService {
     }
     ctx.globalAlpha = 1;
 
-    if (minHighlightY < Infinity && maxHighlightY > -Infinity) {
-      ctx.strokeStyle = '#4ade80';
-      ctx.lineWidth = compact ? 1.5 : 2;
-      ctx.strokeRect(
-        minHighlightX - 1,
-        minHighlightY - 1,
-        maxHighlightX - minHighlightX + 2,
-        maxHighlightY - minHighlightY + 2,
-      );
+    if (!compact) {
+      const bounds = this.getSessionBounds(project, summary.ranges);
+      if (bounds) {
+        const hlTopY = oy + bounds.minVRow * cellSize;
+        const hlBotY = oy + (bounds.maxVRow + 1) * cellSize;
+        this.drawRowMarginTicks(ctx, ox, hlTopY, hlBotY, project, bounds);
+      }
     }
+  }
+
+  private drawRowMarginTicks(
+    ctx: CanvasRenderingContext2D,
+    gridLeftX: number,
+    topY: number,
+    botY: number,
+    project: TapestryProject,
+    bounds: { minVRow: number; maxVRow: number },
+  ): void {
+    const isBottomUp = project.direction.startsWith('bottom-up');
+    const topDisplayRow = isBottomUp ? project.height - bounds.minVRow : bounds.minVRow + 1;
+    const botDisplayRow = isBottomUp ? project.height - bounds.maxVRow : bounds.maxVRow + 1;
+    const spanH = Math.max(2, botY - topY);
+
+    ctx.save();
+    // Thin vertical bracket just outside the left edge of the artwork
+    const bracketX = gridLeftX - 5;
+    ctx.strokeStyle = '#a1a1aa';
+    ctx.lineWidth = 1.25;
+    ctx.beginPath();
+    ctx.moveTo(bracketX + 2.5, topY);
+    ctx.lineTo(bracketX, topY);
+    ctx.lineTo(bracketX, botY);
+    ctx.lineTo(bracketX + 2.5, botY);
+    ctx.stroke();
+
+    ctx.fillStyle = '#d4d4d8';
+    ctx.font = '600 9.5px ui-monospace, SFMono-Regular, monospace';
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+
+    if (topDisplayRow === botDisplayRow || spanH < 16) {
+      const label =
+        topDisplayRow === botDisplayRow
+          ? `R${topDisplayRow}`
+          : `R${Math.min(topDisplayRow, botDisplayRow)}–${Math.max(topDisplayRow, botDisplayRow)}`;
+      ctx.fillText(label, bracketX - 3, (topY + botY) / 2);
+    } else {
+      ctx.fillText(`R${topDisplayRow}`, bracketX - 3, topY + 2);
+      ctx.fillText(`R${botDisplayRow}`, bracketX - 3, botY - 2);
+    }
+    ctx.restore();
+  }
+
+  private buildColorPaletteCache(project: TapestryProject): Array<{ hex: string; gray: string }> {
+    return project.colors.map((_, i) => {
+      const effIdx = this.engine.resolveEffectiveColorIndex(project.colors, i);
+      const hex = project.colors[effIdx]?.hex ?? '#52525b';
+      const clean = hex.replace('#', '');
+      const r = parseInt(clean.slice(0, 2), 16) || 0;
+      const g = parseInt(clean.slice(2, 4), 16) || 0;
+      const b = parseInt(clean.slice(4, 6), 16) || 0;
+      const lum = Math.round(r * 0.299 + g * 0.587 + b * 0.114);
+      const v = Math.max(0, Math.min(255, lum)).toString(16).padStart(2, '0');
+      return { hex, gray: `#${v}${v}${v}` };
+    });
   }
 
   async copyCardImage(
