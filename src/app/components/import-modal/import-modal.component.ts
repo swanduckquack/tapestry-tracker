@@ -1,143 +1,70 @@
-import { Component, inject, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, output, signal } from '@angular/core';
 import { PdfParseProgress, TapestryProject } from '../../models/tapestry.model';
 import { PdfParserService } from '../../services/pdf-parser.service';
+import { ModalShellComponent } from '../shared/modal-shell.component';
 
 @Component({
   selector: 'app-import-modal',
-  standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [ModalShellComponent],
   template: `
-    <div class="modal-backdrop" (click)="closed.emit()">
-      <div class="modal-card" (click)="$event.stopPropagation()">
-        <div class="modal-header">
-          <div>
-            <h2>Import Pixel Stitch PDF</h2>
-            <p class="subtitle">
-              Extracts the grid, stitch colors, and symbols directly in your browser.
-            </p>
-          </div>
-          <button type="button" class="close-x" (click)="closed.emit()" aria-label="Close">
-            <svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6">
-              <path d="M4 4l8 8M12 4l-8 8" stroke-linecap="round" />
-            </svg>
-          </button>
-        </div>
-
-        <div class="modal-body">
-          @if (progress(); as prog) {
-            <div class="progress-box">
-              <div class="progress-msg">{{ prog.message }}</div>
-              @if (prog.totalPages > 0) {
-                <div class="progress-track">
-                  <div
-                    class="progress-fill"
-                    [style.width.%]="(prog.currentPage / prog.totalPages) * 100"
-                  ></div>
-                </div>
-                <div class="progress-sub">
-                  Page {{ prog.currentPage }} of {{ prog.totalPages }}
-                </div>
-              }
+    <app-modal-shell
+      title="Import Pixel Stitch PDF"
+      subtitle="Extracts the grid, stitch colors, and symbols directly in your browser."
+      maxWidth="480px"
+      [zIndex]="50"
+      (closed)="closed.emit()"
+    >
+      @if (progress(); as prog) {
+        <div class="progress-box">
+          <div class="progress-msg">{{ prog.message }}</div>
+          @if (prog.totalPages > 0) {
+            <div class="progress-track">
+              <div
+                class="progress-fill"
+                [style.width.%]="(prog.currentPage / prog.totalPages) * 100"
+              ></div>
             </div>
-          } @else {
-            <label
-              class="dropzone"
-              [class.dragging]="isDragging()"
-              (dragover)="onDragOver($event)"
-              (dragleave)="isDragging.set(false)"
-              (drop)="onDrop($event)"
-            >
-              <input type="file" accept="application/pdf,.pdf" hidden (change)="onFileSelected($event)" />
-              <svg class="drop-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
-                <path d="M12 16V4m0 0l-4 4m4-4l4 4" stroke-linecap="round" stroke-linejoin="round" />
-                <path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" stroke-linecap="round" />
-              </svg>
-              <div class="drop-title">Drop your Pixel Stitch PDF here</div>
-              <div class="drop-sub">or click to browse from your device</div>
-            </label>
+            <div class="progress-sub">
+              Page {{ prog.currentPage }} of {{ prog.totalPages }}
+            </div>
           }
-
-          @if (errorMsg()) {
-            <div class="error-box">{{ errorMsg() }}</div>
-          }
-
-          <div class="divider"><span>or</span></div>
-
-          <button
-            type="button"
-            class="sample-btn"
-            [disabled]="!!progress()"
-            (click)="loadSample()"
-          >
-            Load Sample Tapestry (48 × 36)
-          </button>
         </div>
-      </div>
-    </div>
+      } @else {
+        <label
+          class="dropzone"
+          [class.dragging]="isDragging()"
+          (dragover)="onDragOver($event)"
+          (dragleave)="isDragging.set(false)"
+          (drop)="onDrop($event)"
+        >
+          <input type="file" accept="application/pdf,.pdf" hidden (change)="onFileSelected($event)" />
+          <svg class="drop-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+            <path d="M12 16V4m0 0l-4 4m4-4l4 4" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" stroke-linecap="round" />
+          </svg>
+          <div class="drop-title">Drop your Pixel Stitch PDF here</div>
+          <div class="drop-sub">or click to browse from your device</div>
+        </label>
+      }
+
+      @if (errorMsg()) {
+        <div class="error-box">{{ errorMsg() }}</div>
+      }
+
+      <div class="divider"><span>or</span></div>
+
+      <button
+        type="button"
+        class="sample-btn"
+        [disabled]="!!progress()"
+        (click)="loadSample()"
+      >
+        Load Sample Tapestry (48 × 36)
+      </button>
+    </app-modal-shell>
   `,
   styles: `
-    .modal-backdrop {
-      position: fixed;
-      inset: 0;
-      background: rgba(0, 0, 0, 0.65);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 16px;
-      z-index: 50;
-    }
-
-    .modal-card {
-      background: #141416;
-      border: 1px solid #27272a;
-      border-radius: 12px;
-      width: 100%;
-      max-width: 480px;
-      color: #f4f4f5;
-      box-shadow: 0 20px 40px rgba(0, 0, 0, 0.5);
-      overflow: hidden;
-    }
-
-    .modal-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-start;
-      padding: 16px 20px;
-      border-bottom: 1px solid #27272a;
-    }
-
-    h2 {
-      margin: 0;
-      font-size: 1.05rem;
-      font-weight: 600;
-    }
-
-    .subtitle {
-      margin: 3px 0 0;
-      font-size: 0.82rem;
-      color: #a1a1aa;
-    }
-
-    .close-x {
-      background: transparent;
-      border: none;
-      color: #a1a1aa;
-      cursor: pointer;
-      padding: 4px;
-    }
-
-    .icon {
-      width: 16px;
-      height: 16px;
-      display: block;
-    }
-
-    .modal-body {
-      padding: 20px;
-      display: flex;
-      flex-direction: column;
-      gap: 14px;
-    }
-
     .dropzone {
       border: 1.5px dashed #3f3f46;
       border-radius: 10px;

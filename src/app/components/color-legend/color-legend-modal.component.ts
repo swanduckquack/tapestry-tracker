@@ -1,5 +1,5 @@
 import {
-  AfterViewInit,
+  ChangeDetectionStrategy,
   Component,
   computed,
   effect,
@@ -8,11 +8,12 @@ import {
   input,
   output,
   signal,
-  ViewChild,
+  viewChild,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { StitchColor, TapestryProject } from '../../models/tapestry.model';
 import { SectionEngineService } from '../../services/section-engine.service';
+import { ModalShellComponent } from '../shared/modal-shell.component';
 
 interface YarnPreset {
   name: string;
@@ -40,62 +41,52 @@ const YARN_PRESETS: YarnPreset[] = [
 
 @Component({
   selector: 'app-color-legend-modal',
-  standalone: true,
-  imports: [FormsModule],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [FormsModule, ModalShellComponent],
   template: `
-    <div class="modal-backdrop" (click)="closed.emit()">
-      <div class="modal-card" (click)="$event.stopPropagation()">
-        <div class="modal-header">
-          <div>
-            <h2>Yarn Colors ({{ project().colors.length }})</h2>
-            <p class="subtitle">
-              Tap any color swatch to match your yarn, rename it, or merge similar shades.
-            </p>
-          </div>
-          <div class="header-actions">
-            @if (hasCustomColors()) {
-              <button type="button" class="reset-all-btn" (click)="allColorsReset.emit()">
-                Reset all
-              </button>
-            }
-            <button type="button" class="close-x" (click)="closed.emit()" aria-label="Close">
-              <svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6">
-                <path d="M4 4l8 8M12 4l-8 8" stroke-linecap="round" />
-              </svg>
-            </button>
-          </div>
-        </div>
+    <app-modal-shell
+      [title]="'Yarn Colors (' + project().colors.length + ')'"
+      subtitle="Tap any color swatch to match your yarn, rename it, or merge similar shades."
+      maxWidth="620px"
+      [zIndex]="50"
+      (closed)="closed.emit()"
+    >
+      @if (hasCustomColors()) {
+        <button type="button" modalActions class="reset-all-btn" (click)="allColorsReset.emit()">
+          Reset all
+        </button>
+      }
 
-        <!-- Live Tapestry Preview -->
-        <div class="preview-strip">
-          <canvas #previewCanvas class="preview-canvas"></canvas>
-          <div class="preview-caption">
-            <span class="preview-title">Live Preview</span>
-            <span class="preview-sub">Updates as you swap yarn colors</span>
-          </div>
+      <!-- Live Tapestry Preview -->
+      <div class="preview-strip">
+        <canvas #previewCanvas class="preview-canvas"></canvas>
+        <div class="preview-caption">
+          <span class="preview-title">Live Preview</span>
+          <span class="preview-sub">Updates as you swap yarn colors</span>
         </div>
+      </div>
 
-        <div class="legend-list">
-          @for (color of project().colors; track color.id) {
-            @let isExpanded = activePickerId() === color.id;
-            @let isModified = !!color.originalHex && color.hex.toLowerCase() !== color.originalHex.toLowerCase();
-            <div class="legend-item" [class.merged]="!!color.mergedIntoId">
-              <div class="legend-row">
-                <!-- Native color picker wrapped over the swatch -->
-                <label
-                  class="swatch-picker"
-                  [style.background]="color.hex"
-                  [style.color]="isLightHex(color.hex) ? '#18181b' : '#ffffff'"
-                  title="Pick yarn color"
-                >
-                  <input
-                    type="color"
-                    class="native-color-input"
-                    [value]="color.hex"
-                    (input)="onColorInput(color.id, $any($event.target).value)"
-                  />
-                  <span>{{ color.symbol }}</span>
-                </label>
+      <div class="legend-list">
+        @for (color of project().colors; track color.id) {
+          @let isExpanded = activePickerId() === color.id;
+          @let isModified = !!color.originalHex && color.hex.toLowerCase() !== color.originalHex.toLowerCase();
+          <div class="legend-item" [class.merged]="!!color.mergedIntoId">
+            <div class="legend-row">
+              <!-- Native color picker wrapped over the swatch -->
+              <label
+                class="swatch-picker"
+                [style.background]="color.hex"
+                [style.color]="isLightHex(color.hex) ? '#18181b' : '#ffffff'"
+                title="Pick yarn color"
+              >
+                <input
+                  type="color"
+                  class="native-color-input"
+                  [value]="color.hex"
+                  (input)="onColorInputEvent(color.id, $event)"
+                />
+                <span>{{ color.symbol }}</span>
+              </label>
 
                 <div class="legend-fields">
                   <input
@@ -171,63 +162,9 @@ const YARN_PRESETS: YarnPreset[] = [
             </div>
           }
         </div>
-      </div>
-    </div>
+    </app-modal-shell>
   `,
   styles: `
-    .modal-backdrop {
-      position: fixed;
-      inset: 0;
-      background: rgba(0, 0, 0, 0.65);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 16px;
-      z-index: 50;
-    }
-
-    .modal-card {
-      background: #141416;
-      border: 1px solid #27272a;
-      border-radius: 12px;
-      width: 100%;
-      max-width: 660px;
-      max-height: 88vh;
-      display: flex;
-      flex-direction: column;
-      color: #f4f4f5;
-      box-shadow: 0 20px 40px rgba(0, 0, 0, 0.5);
-      overflow: hidden;
-    }
-
-    .modal-header {
-      display: flex;
-      align-items: flex-start;
-      justify-content: space-between;
-      gap: 12px;
-      padding: 14px 18px;
-      border-bottom: 1px solid #27272a;
-    }
-
-    h2 {
-      margin: 0;
-      font-size: 1.02rem;
-      font-weight: 600;
-    }
-
-    .subtitle {
-      margin: 3px 0 0;
-      font-size: 0.8rem;
-      color: #a1a1aa;
-    }
-
-    .header-actions {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      flex-shrink: 0;
-    }
-
     .reset-all-btn {
       background: #18181b;
       color: #e4e4e7;
@@ -241,20 +178,6 @@ const YARN_PRESETS: YarnPreset[] = [
 
     .reset-all-btn:hover {
       background: #27272a;
-    }
-
-    .close-x {
-      background: transparent;
-      border: none;
-      color: #a1a1aa;
-      cursor: pointer;
-      padding: 4px;
-    }
-
-    .icon {
-      width: 16px;
-      height: 16px;
-      display: block;
     }
 
     .preview-strip {
@@ -452,7 +375,7 @@ const YARN_PRESETS: YarnPreset[] = [
     }
   `,
 })
-export class ColorLegendModalComponent implements AfterViewInit {
+export class ColorLegendModalComponent {
   private readonly engine = inject(SectionEngineService);
 
   readonly project = input.required<TapestryProject>();
@@ -463,7 +386,7 @@ export class ColorLegendModalComponent implements AfterViewInit {
   readonly allColorsReset = output<void>();
   readonly colorMerged = output<{ sourceId: string; targetId?: string }>();
 
-  @ViewChild('previewCanvas') previewCanvasRef?: ElementRef<HTMLCanvasElement>;
+  private readonly previewCanvasRef = viewChild<ElementRef<HTMLCanvasElement>>('previewCanvas');
 
   readonly activePickerId = signal<string | null>(null);
   readonly presets = YARN_PRESETS;
@@ -477,16 +400,18 @@ export class ColorLegendModalComponent implements AfterViewInit {
   constructor() {
     effect(() => {
       const proj = this.project();
-      queueMicrotask(() => this.drawPreview(proj));
+      const canvas = this.previewCanvasRef()?.nativeElement;
+      if (canvas) {
+        this.drawPreview(canvas, proj);
+      }
     });
   }
 
-  ngAfterViewInit(): void {
-    this.drawPreview(this.project());
-  }
-
-  onColorInput(colorId: string, hex: string): void {
-    this.colorHexChanged.emit({ colorId, hex });
+  onColorInputEvent(colorId: string, event: Event): void {
+    const input = event.target as HTMLInputElement | null;
+    if (input?.value) {
+      this.colorHexChanged.emit({ colorId, hex: input.value });
+    }
   }
 
   togglePresets(colorId: string): void {
@@ -507,9 +432,7 @@ export class ColorLegendModalComponent implements AfterViewInit {
     return (r * 299 + g * 587 + b * 114) / 1000 > 145;
   }
 
-  private drawPreview(proj: TapestryProject): void {
-    const canvas = this.previewCanvasRef?.nativeElement;
-    if (!canvas) return;
+  private drawPreview(canvas: HTMLCanvasElement, proj: TapestryProject): void {
     if (canvas.width !== proj.width || canvas.height !== proj.height) {
       canvas.width = proj.width;
       canvas.height = proj.height;

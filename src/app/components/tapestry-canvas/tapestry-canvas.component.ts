@@ -1,10 +1,10 @@
 import {
   AfterViewInit,
+  ChangeDetectionStrategy,
   Component,
   computed,
   effect,
   ElementRef,
-  HostListener,
   inject,
   input,
   OnDestroy,
@@ -17,7 +17,10 @@ import { SectionEngineService } from '../../services/section-engine.service';
 
 @Component({
   selector: 'app-tapestry-canvas',
-  standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  host: {
+    '(window:keydown)': 'onKeyDown($event)',
+  },
   template: `
     <div class="canvas-shell">
       <div class="floating-toolbar">
@@ -604,7 +607,6 @@ export class TapestryCanvasComponent implements AfterViewInit, OnDestroy {
     this.scheduleDraw();
   }
 
-  @HostListener('window:keydown', ['$event'])
   onKeyDown(event: KeyboardEvent): void {
     const tag = (event.target as HTMLElement | null)?.tagName?.toLowerCase();
     if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
