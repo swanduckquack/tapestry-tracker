@@ -14,6 +14,7 @@ const ACTIVE_SESSION_KEY = 'tapestry_active_session_v1';
 
 interface SupabaseSessionRow {
   id: string;
+  user_id?: string;
   project_id: string;
   kind: SessionKind;
   date: string;
@@ -141,10 +142,11 @@ export class SessionStoreService {
     });
 
     effect(() => {
-      if (this.supabase.isConfigured()) {
+      const userId = this.supabase.user()?.id;
+      if (this.supabase.isConfigured() && userId) {
         this.remoteAvailable.set(true);
         this.loadFromSupabase();
-        this.subscribeRealtime();
+        this.subscribeRealtime(userId);
       } else {
         this.unsubscribeRealtime();
       }
@@ -677,16 +679,21 @@ export class SessionStoreService {
     }
   }
 
-  private subscribeRealtime(): void {
+  private subscribeRealtime(userId: string): void {
     const client = this.supabase.getClient();
     if (!client) return;
     this.unsubscribeRealtime();
 
     this.realtimeChannel = client
-      .channel('tapestry_sessions:all')
+      .channel(`tapestry_sessions:${userId}`)
       .on(
         'postgres_changes',
-        { event: '*', schema: 'public', table: 'tapestry_sessions' },
+        {
+          event: '*',
+          schema: 'public',
+          table: 'tapestry_sessions',
+          filter: `user_id=eq.${userId}`,
+        },
         (payload) => {
           if (payload.eventType === 'DELETE') {
             const deletedId = (payload.old as { id?: string })?.id;
@@ -727,8 +734,10 @@ export class SessionStoreService {
   }
 
   private toSupabaseRow(s: StitchSession): SupabaseSessionRow {
+    const userId = this.supabase.getUserId();
     return {
       id: s.id,
+      ...(userId ? { user_id: userId } : {}),
       project_id: s.projectId,
       kind: s.kind,
       date: s.date,

@@ -1,8 +1,9 @@
--- Run this SQL in your Supabase project's SQL Editor to set up the Tapestry Tracker database.
--- Personal single-user mode (no sign-in required), safe to re-run.
+-- Run this SQL in your Supabase project's SQL Editor to set up Tapestry Tracker.
+-- Multi-user mode with Email/Password Auth & Row Level Security (safe to re-run).
 
 create table if not exists public.tapestry_projects (
   id uuid primary key default gen_random_uuid(),
+  user_id uuid references auth.users(id) on delete cascade default auth.uid(),
   name text not null,
   width integer not null check (width > 0),
   height integer not null check (height > 0),
@@ -15,19 +16,24 @@ create table if not exists public.tapestry_projects (
   updated_at timestamptz not null default now()
 );
 
--- If you ran the earlier schema that included user_id, remove that column & its old policies
-alter table public.tapestry_projects drop column if exists user_id cascade;
+-- Upgrade existing table if it was created in single-user mode
+alter table public.tapestry_projects
+  add column if not exists user_id uuid references auth.users(id) on delete cascade default auth.uid();
+
+create index if not exists idx_tapestry_projects_user_updated
+  on public.tapestry_projects (user_id, updated_at desc);
 
 alter table public.tapestry_projects enable row level security;
 
 drop policy if exists "Personal tracker full access" on public.tapestry_projects;
-create policy "Personal tracker full access"
+drop policy if exists "Users manage own projects" on public.tapestry_projects;
+create policy "Users manage own projects"
   on public.tapestry_projects
   for all
-  using (true)
-  with check (true);
+  to authenticated
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
 
--- Enable Realtime only if not already added
 do $$
 begin
   if not exists (
@@ -44,6 +50,7 @@ end $$;
 -- Session & daily progress tracking table (idempotent)
 create table if not exists public.tapestry_sessions (
   id uuid primary key default gen_random_uuid(),
+  user_id uuid references auth.users(id) on delete cascade default auth.uid(),
   project_id uuid not null references public.tapestry_projects(id) on delete cascade,
   kind text not null default 'timed' check (kind in ('timed', 'daily')),
   date text not null,
@@ -57,17 +64,22 @@ create table if not exists public.tapestry_sessions (
   updated_at timestamptz not null default now()
 );
 
-create index if not exists idx_tapestry_sessions_project_date
-  on public.tapestry_sessions (project_id, date desc);
+alter table public.tapestry_sessions
+  add column if not exists user_id uuid references auth.users(id) on delete cascade default auth.uid();
+
+create index if not exists idx_tapestry_sessions_user_project_date
+  on public.tapestry_sessions (user_id, project_id, date desc);
 
 alter table public.tapestry_sessions enable row level security;
 
 drop policy if exists "Personal tracker sessions full access" on public.tapestry_sessions;
-create policy "Personal tracker sessions full access"
+drop policy if exists "Users manage own sessions" on public.tapestry_sessions;
+create policy "Users manage own sessions"
   on public.tapestry_sessions
   for all
-  using (true)
-  with check (true);
+  to authenticated
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
 
 do $$
 begin
@@ -81,3 +93,10 @@ begin
     alter publication supabase_realtime add table public.tapestry_sessions;
   end if;
 end $$;
+
+-- OPTIONAL ONE-TIME MIGRATION:
+-- After signing up your own account in the app, run these two lines (replacing YOUR_USER_UUID
+-- from Authentication -> Users) to claim any older rows created before auth was enabled:
+--
+-- update public.tapestry_projects set user_id = 'YOUR_USER_UUID' where user_id is null;
+-- update public.tapestry_sessions set user_id = 'YOUR_USER_UUID' where user_id is null;

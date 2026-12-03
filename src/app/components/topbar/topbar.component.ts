@@ -149,7 +149,7 @@ import { SupabaseService } from '../../services/supabase.service';
           type="button"
           class="icon-btn"
           (click)="authClicked.emit()"
-          [title]="supabase.isConfigured() ? 'Supabase Sync' : 'Local Only (Configure Sync)'"
+          [title]="supabase.user() ? 'Synced as ' + supabase.user()!.email : 'Local Only (Sign in to sync)'"
           aria-label="Sync Settings"
         >
           <svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">

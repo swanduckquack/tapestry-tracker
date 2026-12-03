@@ -1,24 +1,42 @@
-import { Injectable, signal } from '@angular/core';
-import { createClient, SupabaseClient } from '@supabase/supabase-js';
+import { computed, Injectable, signal } from '@angular/core';
+import { createClient, SupabaseClient, User } from '@supabase/supabase-js';
 import { environment } from '../../environments/environment';
 
-const CONFIG_STORAGE_KEY = 'tapestry_supabase_config';
-
-export interface SupabaseConfig {
-  url: string;
-  anonKey: string;
+export interface AuthResult {
+  error: string | null;
+  needsConfirmation?: boolean;
 }
 
 @Injectable({ providedIn: 'root' })
 export class SupabaseService {
   private client: SupabaseClient | null = null;
 
-  readonly isConfigured = signal(false);
+  /** True when the deployed app has Supabase environment variables configured. */
+  readonly isAvailable = signal(false);
+  /** Currently signed-in Supabase user, or null for Local-Only guests. */
+  readonly user = signal<User | null>(null);
+  /** True only when cloud backend is available AND the user is signed in. */
+  readonly isConfigured = computed(() => this.isAvailable() && this.user() !== null);
 
   constructor() {
-    const saved = this.loadConfig();
-    if (saved.url && saved.anonKey) {
-      this.initClient(saved.url, saved.anonKey);
+    const url = this.normalizeUrl(environment.supabaseUrl || '');
+    const key = (environment.supabaseAnonKey || '').trim();
+    if (url && key) {
+      this.client = createClient(url, key, {
+        auth: {
+          persistSession: true,
+          autoRefreshToken: true,
+        },
+      });
+      this.isAvailable.set(true);
+
+      this.client.auth.getSession().then(({ data }) => {
+        this.user.set(data.session?.user ?? null);
+      });
+
+      this.client.auth.onAuthStateChange((_event, session) => {
+        this.user.set(session?.user ?? null);
+      });
     }
   }
 
@@ -26,42 +44,42 @@ export class SupabaseService {
     return this.client;
   }
 
-  loadConfig(): SupabaseConfig {
-    try {
-      const raw = localStorage.getItem(CONFIG_STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw) as Partial<SupabaseConfig>;
-        if (parsed.url && parsed.anonKey) {
-          return { url: parsed.url, anonKey: parsed.anonKey };
-        }
-      }
-    } catch {
-      // Ignore malformed localStorage
-    }
-    return {
-      url: environment.supabaseUrl,
-      anonKey: environment.supabaseAnonKey,
-    };
+  getUserId(): string | null {
+    return this.user()?.id ?? null;
   }
 
-  configure(url: string, anonKey: string): void {
-    const cleanUrl = this.normalizeUrl(url);
-    const cleanKey = anonKey.trim();
-    localStorage.setItem(CONFIG_STORAGE_KEY, JSON.stringify({ url: cleanUrl, anonKey: cleanKey }));
-    if (cleanUrl && cleanKey) {
-      this.initClient(cleanUrl, cleanKey);
-    } else {
-      this.client = null;
-      this.isConfigured.set(false);
+  async signIn(email: string, password: string): Promise<AuthResult> {
+    if (!this.client) return { error: 'Cloud sync is not configured.' };
+    const { data, error } = await this.client.auth.signInWithPassword({
+      email: email.trim(),
+      password,
+    });
+    if (error) return { error: error.message };
+    this.user.set(data.user ?? null);
+    return { error: null };
+  }
+
+  async signUp(email: string, password: string): Promise<AuthResult> {
+    if (!this.client) return { error: 'Cloud sync is not configured.' };
+    const { data, error } = await this.client.auth.signUp({
+      email: email.trim(),
+      password,
+    });
+    if (error) return { error: error.message };
+    if (data.session?.user) {
+      this.user.set(data.session.user);
+      return { error: null, needsConfirmation: false };
     }
+    return { error: null, needsConfirmation: true };
+  }
+
+  async signOut(): Promise<void> {
+    if (!this.client) return;
+    await this.client.auth.signOut();
+    this.user.set(null);
   }
 
   private normalizeUrl(raw: string): string {
     return raw.trim().replace(/\/rest\/v1\/?$/i, '').replace(/\/+$/, '');
-  }
-
-  private initClient(url: string, anonKey: string): void {
-    this.client = createClient(this.normalizeUrl(url), anonKey.trim());
-    this.isConfigured.set(true);
   }
 }

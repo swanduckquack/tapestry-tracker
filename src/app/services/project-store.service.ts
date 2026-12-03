@@ -27,6 +27,7 @@ interface StoredProjectDto {
 
 interface SupabaseRow {
   id: string;
+  user_id?: string;
   name: string;
   width: number;
   height: number;
@@ -79,9 +80,10 @@ export class ProjectStoreService {
     this.loadFromLocal();
 
     effect(() => {
-      if (this.supabase.isConfigured()) {
+      const userId = this.supabase.user()?.id;
+      if (this.supabase.isConfigured() && userId) {
         this.loadFromSupabase();
-        this.subscribeRealtime();
+        this.subscribeRealtime(userId);
       } else {
         this.unsubscribeRealtime();
         this.syncStatus.set('local');
@@ -431,19 +433,20 @@ export class ProjectStoreService {
     this.syncStatus.set('synced');
   }
 
-  private subscribeRealtime(): void {
+  private subscribeRealtime(userId: string): void {
     const client = this.supabase.getClient();
     if (!client) return;
     this.unsubscribeRealtime();
 
     this.realtimeChannel = client
-      .channel('tapestry_projects:all')
+      .channel(`tapestry_projects:${userId}`)
       .on(
         'postgres_changes',
         {
           event: '*',
           schema: 'public',
           table: 'tapestry_projects',
+          filter: `user_id=eq.${userId}`,
         },
         (payload) => {
           if (payload.eventType === 'DELETE') {
@@ -475,8 +478,10 @@ export class ProjectStoreService {
   }
 
   private toSupabaseRow(project: TapestryProject): SupabaseRow {
+    const userId = this.supabase.getUserId();
     return {
       id: project.id,
+      ...(userId ? { user_id: userId } : {}),
       name: project.name,
       width: project.width,
       height: project.height,
