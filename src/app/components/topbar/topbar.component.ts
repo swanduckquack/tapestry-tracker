@@ -1,18 +1,15 @@
-import { ChangeDetectionStrategy, Component, computed, ElementRef, inject, output, signal, viewChild } from '@angular/core';
-import { FormsModule } from '@angular/forms';
+import { ChangeDetectionStrategy, Component, computed, inject, output } from '@angular/core';
 import { GamificationService } from '../../services/gamification.service';
 import { ProjectStoreService } from '../../services/project-store.service';
 import { SessionStoreService } from '../../services/session-store.service';
 import { formatTimerClock } from '../../services/session-summary.service';
 import { SupabaseService } from '../../services/supabase.service';
+import { ProjectSwitcherComponent } from './project-switcher.component';
 
 @Component({
   selector: 'app-topbar',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule],
-  host: {
-    '(document:keydown.escape)': 'cancelInlineAction()',
-  },
+  imports: [ProjectSwitcherComponent],
   template: `
     <header class="topbar">
       <div class="brand">
@@ -21,87 +18,7 @@ import { SupabaseService } from '../../services/supabase.service';
           <path d="M7.5 2.5v15M12.5 2.5v15M2.5 7.5h15M2.5 12.5h15" />
         </svg>
         @if (store.projects().length > 0) {
-          @if (renaming()) {
-            <div class="rename-inline">
-              <input
-                #renameInput
-                type="text"
-                class="rename-input"
-                [ngModel]="renameDraft()"
-                (ngModelChange)="renameDraft.set($event)"
-                (keydown.enter)="saveRename()"
-                (keydown.escape)="cancelInlineAction()"
-                aria-label="New project name"
-              />
-              <button
-                type="button"
-                class="del-cancel-btn save-btn"
-                (click)="saveRename()"
-              >
-                Save
-              </button>
-              <button
-                type="button"
-                class="del-cancel-btn"
-                (click)="renaming.set(false)"
-              >
-                Cancel
-              </button>
-            </div>
-          } @else {
-            <select
-              class="project-select"
-              [ngModel]="store.activeProjectId()"
-              (ngModelChange)="onSelectProject($event)"
-              aria-label="Select pattern project"
-            >
-              @for (p of store.projects(); track p.id) {
-                <option [value]="p.id">{{ p.name }} ({{ p.width }}×{{ p.height }})</option>
-              }
-            </select>
-
-            @if (confirmingDelete()) {
-              <div class="del-confirm">
-                <button
-                  type="button"
-                  class="del-confirm-btn"
-                  (click)="confirmDeleteActive()"
-                >
-                  Delete
-                </button>
-                <button
-                  type="button"
-                  class="del-cancel-btn"
-                  (click)="confirmingDelete.set(false)"
-                >
-                  Cancel
-                </button>
-              </div>
-            } @else {
-              <button
-                type="button"
-                class="icon-btn subtle-trigger"
-                title="Rename current project"
-                aria-label="Rename current project"
-                (click)="startRename()"
-              >
-                <svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
-                  <path d="M11.3 2.5a1.5 1.5 0 0 1 2.1 2.1L5.7 12.3l-3 .7.7-3 7.9-7.5z" stroke-linejoin="round" />
-                </svg>
-              </button>
-              <button
-                type="button"
-                class="icon-btn del-trigger"
-                title="Delete current project"
-                aria-label="Delete current project"
-                (click)="confirmingDelete.set(true)"
-              >
-                <svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
-                  <path d="M3 4.5h10M6 4.5V3.2a.8.8 0 0 1 .8-.8h2.4a.8.8 0 0 1 .8.8v1.3M4.5 4.5l.6 8.3a1 1 0 0 0 1 .9h3.8a1 1 0 0 0 1-.9l.6-8.3" stroke-linecap="round" stroke-linejoin="round" />
-                </svg>
-              </button>
-            }
-          }
+          <app-project-switcher (importClicked)="importClicked.emit()" />
         } @else {
           <span class="brand-name">Tapestry Tracker</span>
         }
@@ -283,98 +200,6 @@ import { SupabaseService } from '../../services/supabase.service';
       align-items: center;
       gap: 6px;
       flex-shrink: 0;
-    }
-
-    .project-select {
-      background: #24201d;
-      color: #f2ede7;
-      border: 1px solid #2e2925;
-      border-radius: 7px;
-      padding: 5px 9px;
-      font-size: 0.8rem;
-      max-width: 240px;
-      min-width: 0;
-    }
-
-    .subtle-trigger,
-    .del-trigger {
-      color: #787067;
-    }
-
-    .subtle-trigger:hover {
-      color: #f2ede7;
-    }
-
-    .del-trigger:hover {
-      color: #e09191;
-      border-color: rgba(201, 107, 107, 0.45);
-    }
-
-    .rename-inline {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      min-width: 0;
-    }
-
-    .rename-input {
-      background: #141210;
-      color: #f2ede7;
-      border: 1px solid #c98a5b;
-      border-radius: 6px;
-      height: 28px;
-      padding: 0 8px;
-      font-size: 0.78rem;
-      width: 170px;
-      min-width: 90px;
-    }
-
-    .rename-input:focus {
-      outline: none;
-    }
-
-    .save-btn {
-      color: #d9a679;
-      border-color: rgba(201, 138, 91, 0.4);
-    }
-
-    .del-confirm {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      flex-shrink: 0;
-    }
-
-    .del-confirm-btn {
-      height: 28px;
-      padding: 0 9px;
-      border-radius: 6px;
-      background: rgba(201, 107, 107, 0.18);
-      border: 1px solid rgba(201, 107, 107, 0.5);
-      color: #f0a8a8;
-      font-size: 0.72rem;
-      font-weight: 700;
-      cursor: pointer;
-    }
-
-    .del-confirm-btn:hover {
-      background: rgba(201, 107, 107, 0.3);
-    }
-
-    .del-cancel-btn {
-      height: 28px;
-      padding: 0 8px;
-      border-radius: 6px;
-      background: #24201d;
-      border: 1px solid #2e2925;
-      color: #a89f94;
-      font-size: 0.72rem;
-      font-weight: 600;
-      cursor: pointer;
-    }
-
-    .del-cancel-btn:hover {
-      color: #f2ede7;
     }
 
     .icon-btn {
@@ -624,49 +449,6 @@ export class TopbarComponent {
   readonly endSessionClicked = output<void>();
 
   readonly miniRingCirc = 2 * Math.PI * 7.5;
-  readonly confirmingDelete = signal(false);
-  readonly renaming = signal(false);
-  readonly renameDraft = signal('');
-  private readonly renameInput = viewChild<ElementRef<HTMLInputElement>>('renameInput');
-
-  onSelectProject(id: string): void {
-    this.cancelInlineAction();
-    this.store.selectProject(id);
-  }
-
-  cancelInlineAction(): void {
-    this.confirmingDelete.set(false);
-    this.renaming.set(false);
-  }
-
-  startRename(): void {
-    const active = this.store.activeProject();
-    if (!active) return;
-    this.confirmingDelete.set(false);
-    this.renameDraft.set(active.name);
-    this.renaming.set(true);
-    setTimeout(() => {
-      const el = this.renameInput()?.nativeElement;
-      el?.focus();
-      el?.select();
-    });
-  }
-
-  saveRename(): void {
-    const next = this.renameDraft().trim();
-    if (next) {
-      this.store.renameActiveProject(next);
-    }
-    this.renaming.set(false);
-  }
-
-  confirmDeleteActive(): void {
-    const id = this.store.activeProjectId();
-    this.confirmingDelete.set(false);
-    if (id) {
-      this.store.deleteProject(id);
-    }
-  }
 
   readonly isActiveSessionForProject = computed(() => {
     const proj = this.store.activeProject();

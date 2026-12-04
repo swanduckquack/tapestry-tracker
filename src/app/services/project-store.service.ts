@@ -130,10 +130,23 @@ export class ProjectStoreService {
     localStorage.setItem(this.activeProjectKey(this.currentScope), id);
   }
 
-  renameActiveProject(name: string): void {
+  renameProject(id: string, name: string): void {
     const clean = name.trim();
     if (!clean) return;
-    this.patchActiveProject({ name: clean });
+    const target = this.projects().find((p) => p.id === id);
+    if (!target) return;
+    const updated: TapestryProject = {
+      ...target,
+      name: clean,
+      updatedAt: new Date().toISOString(),
+    };
+    this.projects.update((list) => list.map((p) => (p.id === id ? updated : p)));
+    this.persistAll(updated, true);
+  }
+
+  renameActiveProject(name: string): void {
+    const active = this.activeProject();
+    if (active) this.renameProject(active.id, name);
   }
 
   deleteProject(id: string): void {
