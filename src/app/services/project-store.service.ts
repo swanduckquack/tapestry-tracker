@@ -61,6 +61,7 @@ export class ProjectStoreService {
   readonly activeProjectId = signal<string | null>(null);
   readonly undoStack = signal<Array<{ count: number; isJump: boolean }>>([]);
   readonly syncStatus = signal<'local' | 'syncing' | 'synced' | 'error'>('local');
+  readonly syncError = signal<string | null>(null);
   readonly cmPerStitch = signal<number>(this.loadCmPerStitch());
   readonly rowCelebrationEnabled = signal<boolean>(this.loadRowCelebrationEnabled());
   readonly rowCompletedEvent = signal<{
@@ -85,17 +86,32 @@ export class ProjectStoreService {
 
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
   private realtimeChannel: RealtimeChannel | null = null;
+  private currentScope = 'guest';
 
   constructor() {
-    this.loadFromLocal();
+    this.loadFromLocal('guest');
 
     effect(() => {
-      const userId = this.supabase.user()?.id;
+      const userId = this.supabase.user()?.id ?? null;
+      const nextScope = userId ? `user_${userId}` : 'guest';
+
+      if (this.saveTimer) {
+        clearTimeout(this.saveTimer);
+        this.saveTimer = null;
+      }
+
+      if (nextScope !== this.currentScope) {
+        this.currentScope = nextScope;
+        this.undoStack.set([]);
+        this.loadFromLocal(nextScope);
+      }
+
       if (this.supabase.isConfigured() && userId) {
-        this.loadFromSupabase();
+        this.loadFromSupabase(userId);
         this.subscribeRealtime(userId);
       } else {
         this.unsubscribeRealtime();
+        this.syncError.set(null);
         this.syncStatus.set('local');
       }
     });
@@ -105,13 +121,13 @@ export class ProjectStoreService {
     this.projects.update((list) => [project, ...list]);
     this.activeProjectId.set(project.id);
     this.undoStack.set([]);
-    this.persistAll(project);
+    this.persistAll(project, true);
   }
 
   selectProject(id: string): void {
     this.activeProjectId.set(id);
     this.undoStack.set([]);
-    localStorage.setItem(ACTIVE_PROJECT_KEY, id);
+    localStorage.setItem(this.activeProjectKey(this.currentScope), id);
   }
 
   renameActiveProject(name: string): void {
@@ -127,17 +143,28 @@ export class ProjectStoreService {
       const next = this.projects()[0]?.id ?? null;
       this.activeProjectId.set(next);
       if (next) {
-        localStorage.setItem(ACTIVE_PROJECT_KEY, next);
+        localStorage.setItem(this.activeProjectKey(this.currentScope), next);
       } else {
-        localStorage.removeItem(ACTIVE_PROJECT_KEY);
+        localStorage.removeItem(this.activeProjectKey(this.currentScope));
       }
     }
     this.undoStack.set([]);
     this.saveToLocal();
 
     const client = this.supabase.getClient();
-    if (client && this.supabase.isConfigured()) {
-      client.from('tapestry_projects').delete().eq('id', id).then();
+    const userId = this.supabase.getUserId();
+    if (client && this.supabase.isConfigured() && userId) {
+      client
+        .from('tapestry_projects')
+        .delete()
+        .eq('id', id)
+        .eq('user_id', userId)
+        .then(({ error }) => {
+          if (error) {
+            this.syncError.set(error.message);
+            this.syncStatus.set('error');
+          }
+        });
     }
   }
 
@@ -373,23 +400,58 @@ export class ProjectStoreService {
     this.persistAll(updated);
   }
 
-  private persistAll(changedProject: TapestryProject): void {
+  private persistAll(changedProject: TapestryProject, immediate = false): void {
     this.saveToLocal();
 
     const client = this.supabase.getClient();
-    if (!client || !this.supabase.isConfigured()) return;
+    const userId = this.supabase.getUserId();
+    if (!client || !this.supabase.isConfigured() || !userId) return;
 
     if (this.saveTimer) clearTimeout(this.saveTimer);
     this.syncStatus.set('syncing');
+    this.syncError.set(null);
 
-    this.saveTimer = setTimeout(async () => {
-      const row = this.toSupabaseRow(changedProject);
-      const { error } = await client.from('tapestry_projects').upsert(row, { onConflict: 'id' });
-      this.syncStatus.set(error ? 'error' : 'synced');
-    }, 450);
+    const runUpsert = async () => {
+      const errorMsg = await this.upsertProjectRow(changedProject, userId);
+      this.syncError.set(errorMsg);
+      this.syncStatus.set(errorMsg ? 'error' : 'synced');
+    };
+
+    if (immediate) {
+      void runUpsert();
+    } else {
+      this.saveTimer = setTimeout(() => void runUpsert(), 450);
+    }
   }
 
-  private saveToLocal(): void {
+  private async upsertProjectRow(project: TapestryProject, userId: string): Promise<string | null> {
+    const client = this.supabase.getClient();
+    if (!client) return null;
+
+    const row = this.toSupabaseRow(project, userId);
+    const { error } = await client.from('tapestry_projects').upsert(row, { onConflict: 'id' });
+    if (!error) return null;
+
+    // Fallback if Supabase table hasn't had craft_mode / tracking_mode columns added yet
+    const msg = error.message ?? '';
+    if (msg.includes('craft_mode') || msg.includes('tracking_mode') || error.code === 'PGRST204') {
+      const { craft_mode: _cm, tracking_mode: _tm, ...legacyRow } = row;
+      const retry = await client.from('tapestry_projects').upsert(legacyRow, { onConflict: 'id' });
+      return retry.error ? retry.error.message : null;
+    }
+
+    return error.message;
+  }
+
+  private projectsKey(scope: string): string {
+    return scope === 'guest' ? LOCAL_PROJECTS_KEY : `${LOCAL_PROJECTS_KEY}_${scope}`;
+  }
+
+  private activeProjectKey(scope: string): string {
+    return scope === 'guest' ? ACTIVE_PROJECT_KEY : `${ACTIVE_PROJECT_KEY}_${scope}`;
+  }
+
+  private saveToLocal(scope = this.currentScope): void {
     try {
       const dtos: StoredProjectDto[] = this.projects().map((p) => ({
         id: p.id,
@@ -406,20 +468,26 @@ export class ProjectStoreService {
         trackingMode: p.trackingMode ?? 'sections',
         updatedAt: p.updatedAt,
       }));
-      localStorage.setItem(LOCAL_PROJECTS_KEY, JSON.stringify(dtos));
+      localStorage.setItem(this.projectsKey(scope), JSON.stringify(dtos));
       const activeId = this.activeProjectId();
       if (activeId) {
-        localStorage.setItem(ACTIVE_PROJECT_KEY, activeId);
+        localStorage.setItem(this.activeProjectKey(scope), activeId);
+      } else {
+        localStorage.removeItem(this.activeProjectKey(scope));
       }
     } catch {
       // Storage quota exceeded — ignore gracefully
     }
   }
 
-  private loadFromLocal(): void {
+  private loadFromLocal(scope = this.currentScope): void {
     try {
-      const raw = localStorage.getItem(LOCAL_PROJECTS_KEY);
-      if (!raw) return;
+      const raw = localStorage.getItem(this.projectsKey(scope));
+      if (!raw) {
+        this.projects.set([]);
+        this.activeProjectId.set(null);
+        return;
+      }
       const dtos = JSON.parse(raw) as StoredProjectDto[];
       const loaded = dtos.map((d) => ({
         id: d.id,
@@ -438,47 +506,55 @@ export class ProjectStoreService {
       }));
       this.projects.set(loaded);
 
-      const savedActive = localStorage.getItem(ACTIVE_PROJECT_KEY);
+      const savedActive = localStorage.getItem(this.activeProjectKey(scope));
       if (savedActive && loaded.some((p) => p.id === savedActive)) {
         this.activeProjectId.set(savedActive);
       } else if (loaded.length > 0) {
         this.activeProjectId.set(loaded[0].id);
+      } else {
+        this.activeProjectId.set(null);
       }
     } catch {
-      // Ignore malformed local data
+      this.projects.set([]);
+      this.activeProjectId.set(null);
     }
   }
 
-  private async loadFromSupabase(): Promise<void> {
+  private async loadFromSupabase(userId: string): Promise<void> {
     const client = this.supabase.getClient();
     if (!client || !this.supabase.isConfigured()) return;
 
+    const scope = `user_${userId}`;
     this.syncStatus.set('syncing');
+    this.syncError.set(null);
     const { data, error } = await client
       .from('tapestry_projects')
       .select('*')
+      .eq('user_id', userId)
       .order('updated_at', { ascending: false });
 
+    // Ignore stale response if user switched accounts while request was in flight
+    if (this.currentScope !== scope) return;
+
     if (error) {
+      this.syncError.set(error.message);
       this.syncStatus.set('error');
       return;
     }
 
-    if (data && data.length > 0) {
-      const remoteProjects = (data as SupabaseRow[]).map((r) => this.fromSupabaseRow(r));
-      this.projects.set(remoteProjects);
-      if (!this.activeProjectId() || !remoteProjects.some((p) => p.id === this.activeProjectId())) {
-        this.activeProjectId.set(remoteProjects[0].id);
-      }
-      this.saveToLocal();
-    } else if (this.projects().length > 0) {
-      // First-time sync: upload existing local projects to Supabase
-      for (const localProj of this.projects()) {
-        await client
-          .from('tapestry_projects')
-          .upsert(this.toSupabaseRow(localProj), { onConflict: 'id' });
-      }
+    const remoteProjects = ((data ?? []) as SupabaseRow[]).map((r) => this.fromSupabaseRow(r));
+    this.projects.set(remoteProjects);
+
+    const savedActive = localStorage.getItem(this.activeProjectKey(scope));
+    if (savedActive && remoteProjects.some((p) => p.id === savedActive)) {
+      this.activeProjectId.set(savedActive);
+    } else if (remoteProjects.length > 0) {
+      this.activeProjectId.set(remoteProjects[0].id);
+    } else {
+      this.activeProjectId.set(null);
     }
+
+    this.saveToLocal(scope);
     this.syncStatus.set('synced');
   }
 
@@ -526,8 +602,7 @@ export class ProjectStoreService {
     }
   }
 
-  private toSupabaseRow(project: TapestryProject): SupabaseRow {
-    const userId = this.supabase.getUserId();
+  private toSupabaseRow(project: TapestryProject, userId = this.supabase.getUserId()): SupabaseRow {
     return {
       id: project.id,
       ...(userId ? { user_id: userId } : {}),

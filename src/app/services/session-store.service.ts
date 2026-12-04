@@ -129,9 +129,10 @@ export class SessionStoreService {
   private tickInterval: ReturnType<typeof setInterval> | null = null;
   private realtimeChannel: RealtimeChannel | null = null;
   private saveTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private currentScope = 'guest';
 
   constructor() {
-    this.loadFromLocal();
+    this.loadFromLocal('guest');
 
     effect(() => {
       if (this.isActiveRunning()) {
@@ -142,10 +143,20 @@ export class SessionStoreService {
     });
 
     effect(() => {
-      const userId = this.supabase.user()?.id;
+      const userId = this.supabase.user()?.id ?? null;
+      const nextScope = userId ? `user_${userId}` : 'guest';
+
+      for (const timer of this.saveTimers.values()) clearTimeout(timer);
+      this.saveTimers.clear();
+
+      if (nextScope !== this.currentScope) {
+        this.currentScope = nextScope;
+        this.loadFromLocal(nextScope);
+      }
+
       if (this.supabase.isConfigured() && userId) {
         this.remoteAvailable.set(true);
-        this.loadFromSupabase();
+        this.loadFromSupabase(userId);
         this.subscribeRealtime(userId);
       } else {
         this.unsubscribeRealtime();
@@ -566,50 +577,58 @@ export class SessionStoreService {
     }
   }
 
-  private saveSessionsToLocal(): void {
+  private sessionsKey(scope: string): string {
+    return scope === 'guest' ? LOCAL_SESSIONS_KEY : `${LOCAL_SESSIONS_KEY}_${scope}`;
+  }
+
+  private activeSessionKey(scope: string): string {
+    return scope === 'guest' ? ACTIVE_SESSION_KEY : `${ACTIVE_SESSION_KEY}_${scope}`;
+  }
+
+  private saveSessionsToLocal(scope = this.currentScope): void {
     try {
-      localStorage.setItem(LOCAL_SESSIONS_KEY, JSON.stringify(this.sessions()));
+      localStorage.setItem(this.sessionsKey(scope), JSON.stringify(this.sessions()));
     } catch {
       // Storage quota exceeded — ignore gracefully
     }
   }
 
-  private saveActiveToLocal(): void {
+  private saveActiveToLocal(scope = this.currentScope): void {
     try {
       const active = this.activeSession();
       if (active) {
-        localStorage.setItem(ACTIVE_SESSION_KEY, JSON.stringify(active));
+        localStorage.setItem(this.activeSessionKey(scope), JSON.stringify(active));
       } else {
-        localStorage.removeItem(ACTIVE_SESSION_KEY);
+        localStorage.removeItem(this.activeSessionKey(scope));
       }
     } catch {
       // Ignore storage errors
     }
   }
 
-  private loadFromLocal(): void {
+  private loadFromLocal(scope = this.currentScope): void {
     try {
-      const raw = localStorage.getItem(LOCAL_SESSIONS_KEY);
+      const raw = localStorage.getItem(this.sessionsKey(scope));
       if (raw) {
         const parsed = JSON.parse(raw) as StitchSession[];
-        if (Array.isArray(parsed)) {
-          this.sessions.set(parsed);
-        }
+        this.sessions.set(Array.isArray(parsed) ? parsed : []);
+      } else {
+        this.sessions.set([]);
       }
     } catch {
-      // Ignore malformed local data
+      this.sessions.set([]);
     }
 
     try {
-      const rawActive = localStorage.getItem(ACTIVE_SESSION_KEY);
+      const rawActive = localStorage.getItem(this.activeSessionKey(scope));
       if (rawActive) {
         const parsed = JSON.parse(rawActive) as ActiveSessionState;
-        if (parsed && parsed.sessionId && parsed.projectId) {
-          this.activeSession.set(parsed);
-        }
+        this.activeSession.set(parsed && parsed.sessionId && parsed.projectId ? parsed : null);
+      } else {
+        this.activeSession.set(null);
       }
     } catch {
-      // Ignore malformed active session
+      this.activeSession.set(null);
     }
   }
 
@@ -633,14 +652,18 @@ export class SessionStoreService {
     this.saveTimers.set(session.id, timer);
   }
 
-  private async loadFromSupabase(): Promise<void> {
+  private async loadFromSupabase(userId: string): Promise<void> {
     const client = this.supabase.getClient();
     if (!client || !this.supabase.isConfigured()) return;
 
+    const scope = `user_${userId}`;
     const { data, error } = await client
       .from('tapestry_sessions')
       .select('*')
+      .eq('user_id', userId)
       .order('started_at', { ascending: false });
+
+    if (this.currentScope !== scope) return;
 
     if (error) {
       if (this.isMissingTableError(error)) {
@@ -649,34 +672,9 @@ export class SessionStoreService {
       return;
     }
 
-    if (data && data.length > 0) {
-      const remote = (data as SupabaseSessionRow[]).map((r) => this.fromSupabaseRow(r));
-      const localById = new Map(this.sessions().map((s) => [s.id, s]));
-      const mergedMap = new Map<string, StitchSession>();
-
-      for (const r of remote) {
-        const local = localById.get(r.id);
-        mergedMap.set(r.id, local && local.updatedAt > r.updatedAt ? local : r);
-      }
-      // Upload any local-only sessions that aren't in remote yet
-      for (const local of this.sessions()) {
-        if (!mergedMap.has(local.id)) {
-          mergedMap.set(local.id, local);
-          this.syncSessionToSupabase(local);
-        }
-      }
-
-      this.sessions.set(
-        Array.from(mergedMap.values()).sort((a, b) => b.startedAt.localeCompare(a.startedAt)),
-      );
-      this.saveSessionsToLocal();
-    } else if (this.sessions().length > 0) {
-      for (const local of this.sessions()) {
-        await client
-          .from('tapestry_sessions')
-          .upsert(this.toSupabaseRow(local), { onConflict: 'id' });
-      }
-    }
+    const remote = ((data ?? []) as SupabaseSessionRow[]).map((r) => this.fromSupabaseRow(r));
+    this.sessions.set(remote);
+    this.saveSessionsToLocal(scope);
   }
 
   private subscribeRealtime(userId: string): void {

@@ -35,8 +35,11 @@ import { ModalShellComponent } from '../shared/modal-shell.component';
             Sign Out
           </button>
         </div>
+        @if (store.syncError()) {
+          <div class="error-box">Sync error: {{ store.syncError() }}</div>
+        }
         <div class="hint">
-          Signing out switches this device back to local-only mode without deleting your local data.
+          Each account keeps its own cloud projects. Signing out returns to your local-only workspace on this device.
         </div>
       } @else {
         <div class="segmented" role="tablist">
