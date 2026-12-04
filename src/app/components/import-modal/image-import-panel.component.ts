@@ -11,6 +11,7 @@ import {
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { CraftMode, TapestryProject } from '../../models/tapestry.model';
+import { ColorPickerComponent } from '../shared/color-picker.component';
 import {
   computeAutoHeight,
   ImagePatternPreview,
@@ -23,7 +24,7 @@ import {
 @Component({
   selector: 'app-image-import-panel',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule],
+  imports: [FormsModule, ColorPickerComponent],
   template: `
     @if (!source()) {
       <label
@@ -277,14 +278,12 @@ import {
             @if (source()!.hasTransparency) {
               <div class="opt-item">
                 <span class="opt-label">BG</span>
-                <label class="bg-swatch" [style.background]="bgColor()" title="Transparent background fill">
-                  <input
-                    type="color"
-                    class="hidden-color"
-                    [value]="bgColor()"
-                    (input)="onBgColorInput($event)"
-                  />
-                </label>
+                <app-color-picker
+                  size="sm"
+                  [value]="bgColor()"
+                  title="Transparent background fill"
+                  (valueChange)="bgColor.set($event)"
+                />
               </div>
             }
           </div>
@@ -472,20 +471,13 @@ import {
               <div class="swatch-list">
                 @for (c of prev.palette; track $index) {
                   <div class="swatch-pill">
-                    <label
-                      class="swatch-dot"
-                      [style.background]="c.hex"
-                      [style.color]="isLightHex(c.hex) ? '#1c1917' : '#f2ede7'"
+                    <app-color-picker
+                      size="sm"
+                      [value]="c.hex"
+                      [label]="c.symbol"
                       [title]="'Edit ' + c.name + ' (' + c.hex + ')'"
-                    >
-                      <input
-                        type="color"
-                        class="hidden-color"
-                        [value]="c.hex"
-                        (input)="onEditPaletteColor($index, $event)"
-                      />
-                      <span>{{ c.symbol }}</span>
-                    </label>
+                      (valueChange)="onEditPaletteColor($index, $event)"
+                    />
                     <span class="swatch-cnt">{{ c.count.toLocaleString() }}</span>
                     @if (prev.palette.length > 2) {
                       <button
@@ -1268,18 +1260,12 @@ export class ImageImportPanelComponent {
     this.targetHeight.set(clean);
   }
 
-  onBgColorInput(event: Event): void {
-    const input = event.target as HTMLInputElement | null;
-    if (input?.value) this.bgColor.set(input.value);
-  }
-
-  onEditPaletteColor(index: number, event: Event): void {
-    const input = event.target as HTMLInputElement | null;
+  onEditPaletteColor(index: number, hex: string): void {
     const prev = this.preview();
-    if (!input?.value || !prev) return;
+    if (!hex || !prev) return;
     const base = this.customPalette() ?? prev.palette.map((c) => c.hex);
     const next = [...base];
-    next[index] = input.value.toLowerCase();
+    next[index] = hex.toLowerCase();
     this.customPalette.set(next);
   }
 

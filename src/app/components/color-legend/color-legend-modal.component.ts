@@ -14,6 +14,7 @@ import { FormsModule } from '@angular/forms';
 import { StitchColor, TapestryProject } from '../../models/tapestry.model';
 import { SectionEngineService } from '../../services/section-engine.service';
 import { ModalShellComponent } from '../shared/modal-shell.component';
+import { ColorPickerComponent } from '../shared/color-picker.component';
 
 interface YarnPreset {
   name: string;
@@ -42,7 +43,7 @@ const YARN_PRESETS: YarnPreset[] = [
 @Component({
   selector: 'app-color-legend-modal',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, ModalShellComponent],
+  imports: [FormsModule, ModalShellComponent, ColorPickerComponent],
   template: `
     <app-modal-shell
       [title]="'Yarn Colors (' + project().colors.length + ')'"
@@ -72,21 +73,13 @@ const YARN_PRESETS: YarnPreset[] = [
           @let isModified = !!color.originalHex && color.hex.toLowerCase() !== color.originalHex.toLowerCase();
           <div class="legend-item" [class.merged]="!!color.mergedIntoId">
             <div class="legend-row">
-              <!-- Native color picker wrapped over the swatch -->
-              <label
-                class="swatch-picker"
-                [style.background]="color.hex"
-                [style.color]="isLightHex(color.hex) ? '#24201d' : '#ffffff'"
+              <app-color-picker
+                size="md"
+                [value]="color.hex"
+                [label]="color.symbol"
                 title="Pick yarn color"
-              >
-                <input
-                  type="color"
-                  class="native-color-input"
-                  [value]="color.hex"
-                  (input)="onColorInputEvent(color.id, $event)"
-                />
-                <span>{{ color.symbol }}</span>
-              </label>
+                (valueChange)="colorHexChanged.emit({ colorId: color.id, hex: $event })"
+              />
 
                 <div class="legend-fields">
                   <input
@@ -405,13 +398,6 @@ export class ColorLegendModalComponent {
         this.drawPreview(canvas, proj);
       }
     });
-  }
-
-  onColorInputEvent(colorId: string, event: Event): void {
-    const input = event.target as HTMLInputElement | null;
-    if (input?.value) {
-      this.colorHexChanged.emit({ colorId, hex: input.value });
-    }
   }
 
   togglePresets(colorId: string): void {
