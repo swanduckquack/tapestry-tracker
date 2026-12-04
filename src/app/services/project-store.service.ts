@@ -120,7 +120,13 @@ export class ProjectStoreService {
     if (this.activeProjectId() === id) {
       const next = this.projects()[0]?.id ?? null;
       this.activeProjectId.set(next);
+      if (next) {
+        localStorage.setItem(ACTIVE_PROJECT_KEY, next);
+      } else {
+        localStorage.removeItem(ACTIVE_PROJECT_KEY);
+      }
     }
+    this.undoStack.set([]);
     this.saveToLocal();
 
     const client = this.supabase.getClient();

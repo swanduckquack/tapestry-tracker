@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject, output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { GamificationService } from '../../services/gamification.service';
 import { ProjectStoreService } from '../../services/project-store.service';
@@ -10,6 +10,9 @@ import { SupabaseService } from '../../services/supabase.service';
   selector: 'app-topbar',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [FormsModule],
+  host: {
+    '(document:keydown.escape)': 'confirmingDelete.set(false)',
+  },
   template: `
     <header class="topbar">
       <div class="brand">
@@ -21,13 +24,44 @@ import { SupabaseService } from '../../services/supabase.service';
           <select
             class="project-select"
             [ngModel]="store.activeProjectId()"
-            (ngModelChange)="store.selectProject($event)"
-            aria-label="Select tapestry project"
+            (ngModelChange)="onSelectProject($event)"
+            aria-label="Select pattern project"
           >
             @for (p of store.projects(); track p.id) {
               <option [value]="p.id">{{ p.name }} ({{ p.width }}×{{ p.height }})</option>
             }
           </select>
+
+          @if (confirmingDelete()) {
+            <div class="del-confirm">
+              <button
+                type="button"
+                class="del-confirm-btn"
+                (click)="confirmDeleteActive()"
+              >
+                Delete
+              </button>
+              <button
+                type="button"
+                class="del-cancel-btn"
+                (click)="confirmingDelete.set(false)"
+              >
+                Cancel
+              </button>
+            </div>
+          } @else {
+            <button
+              type="button"
+              class="icon-btn del-trigger"
+              title="Delete current project"
+              aria-label="Delete current project"
+              (click)="confirmingDelete.set(true)"
+            >
+              <svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+                <path d="M3 4.5h10M6 4.5V3.2a.8.8 0 0 1 .8-.8h2.4a.8.8 0 0 1 .8.8v1.3M4.5 4.5l.6 8.3a1 1 0 0 0 1 .9h3.8a1 1 0 0 0 1-.9l.6-8.3" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </button>
+          }
         } @else {
           <span class="brand-name">Tapestry Tracker</span>
         }
@@ -127,7 +161,7 @@ import { SupabaseService } from '../../services/supabase.service';
           </button>
         }
 
-        <button type="button" class="icon-btn primary" (click)="importClicked.emit()" title="Import Pixel Stitch PDF" aria-label="Import PDF">
+        <button type="button" class="icon-btn primary" (click)="importClicked.emit()" title="New Pattern (PNG or PDF)" aria-label="New Pattern">
           <svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7">
             <path d="M8 3v10M3 8h10" stroke-linecap="round" />
           </svg>
@@ -220,6 +254,54 @@ import { SupabaseService } from '../../services/supabase.service';
       font-size: 0.8rem;
       max-width: 240px;
       min-width: 0;
+    }
+
+    .del-trigger {
+      color: #787067;
+    }
+
+    .del-trigger:hover {
+      color: #e09191;
+      border-color: rgba(201, 107, 107, 0.45);
+    }
+
+    .del-confirm {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+
+    .del-confirm-btn {
+      height: 28px;
+      padding: 0 9px;
+      border-radius: 6px;
+      background: rgba(201, 107, 107, 0.18);
+      border: 1px solid rgba(201, 107, 107, 0.5);
+      color: #f0a8a8;
+      font-size: 0.72rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .del-confirm-btn:hover {
+      background: rgba(201, 107, 107, 0.3);
+    }
+
+    .del-cancel-btn {
+      height: 28px;
+      padding: 0 8px;
+      border-radius: 6px;
+      background: #24201d;
+      border: 1px solid #2e2925;
+      color: #a89f94;
+      font-size: 0.72rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .del-cancel-btn:hover {
+      color: #f2ede7;
     }
 
     .icon-btn {
@@ -469,6 +551,20 @@ export class TopbarComponent {
   readonly endSessionClicked = output<void>();
 
   readonly miniRingCirc = 2 * Math.PI * 7.5;
+  readonly confirmingDelete = signal(false);
+
+  onSelectProject(id: string): void {
+    this.confirmingDelete.set(false);
+    this.store.selectProject(id);
+  }
+
+  confirmDeleteActive(): void {
+    const id = this.store.activeProjectId();
+    this.confirmingDelete.set(false);
+    if (id) {
+      this.store.deleteProject(id);
+    }
+  }
 
   readonly isActiveSessionForProject = computed(() => {
     const proj = this.store.activeProject();
