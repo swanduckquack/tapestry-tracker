@@ -114,6 +114,12 @@ export class ProjectStoreService {
     localStorage.setItem(ACTIVE_PROJECT_KEY, id);
   }
 
+  renameActiveProject(name: string): void {
+    const clean = name.trim();
+    if (!clean) return;
+    this.patchActiveProject({ name: clean });
+  }
+
   deleteProject(id: string): void {
     this.projects.update((list) => list.filter((p) => p.id !== id));
     this.sessionStore.deleteProjectSessions(id);
