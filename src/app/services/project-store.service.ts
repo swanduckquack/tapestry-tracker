@@ -1,6 +1,12 @@
 import { computed, effect, inject, Injectable, signal } from '@angular/core';
 import { RealtimeChannel } from '@supabase/supabase-js';
-import { StitchColor, StitchDirection, TapestryProject } from '../models/tapestry.model';
+import {
+  CraftMode,
+  StitchColor,
+  StitchDirection,
+  TapestryProject,
+  TrackingMode,
+} from '../models/tapestry.model';
 import { GamificationService } from './gamification.service';
 import { SectionEngineService } from './section-engine.service';
 import { SessionStoreService } from './session-store.service';
@@ -22,6 +28,8 @@ interface StoredProjectDto {
   direction: StitchDirection;
   maxChunkStitches: number;
   queueLength: number;
+  craftMode?: CraftMode;
+  trackingMode?: TrackingMode;
   updatedAt: string;
 }
 
@@ -37,6 +45,8 @@ interface SupabaseRow {
   direction: StitchDirection;
   max_chunk_stitches: number;
   queue_length: number;
+  craft_mode?: CraftMode;
+  tracking_mode?: TrackingMode;
   updated_at: string;
 }
 
@@ -162,6 +172,27 @@ export class ProjectStoreService {
     this.checkRowCompletion(project, prevCount, target);
   }
 
+  advanceToCount(targetCount: number): void {
+    const project = this.activeProject();
+    if (!project) return;
+    const total = project.width * project.height;
+    const prevCount = project.completedCount;
+    const clamped = Math.max(prevCount, Math.min(total, targetCount));
+    if (clamped <= prevCount) return;
+
+    this.undoStack.update((stack) => [...stack.slice(-49), { count: prevCount, isJump: false }]);
+    this.patchActiveProject({ completedCount: clamped });
+    const award = this.gamification.awardForAdvance(project, prevCount, clamped);
+    this.sessionStore.recordStitchAdvance(
+      project.id,
+      prevCount,
+      clamped,
+      award?.totalXp ?? 0,
+      award?.multiplier ?? 1,
+    );
+    this.checkRowCompletion(project, prevCount, clamped);
+  }
+
   private checkRowCompletion(project: TapestryProject, prevCount: number, newCount: number): void {
     if (!this.rowCelebrationEnabled()) return;
 
@@ -241,6 +272,8 @@ export class ProjectStoreService {
     direction?: StitchDirection;
     maxChunkStitches?: number;
     queueLength?: number;
+    craftMode?: CraftMode;
+    trackingMode?: TrackingMode;
     name?: string;
   }): void {
     this.patchActiveProject(patch);
@@ -357,6 +390,8 @@ export class ProjectStoreService {
         direction: p.direction,
         maxChunkStitches: p.maxChunkStitches,
         queueLength: p.queueLength,
+        craftMode: p.craftMode ?? 'tapestry',
+        trackingMode: p.trackingMode ?? 'sections',
         updatedAt: p.updatedAt,
       }));
       localStorage.setItem(LOCAL_PROJECTS_KEY, JSON.stringify(dtos));
@@ -385,6 +420,8 @@ export class ProjectStoreService {
         direction: d.direction,
         maxChunkStitches: d.maxChunkStitches,
         queueLength: d.queueLength,
+        craftMode: d.craftMode ?? 'tapestry',
+        trackingMode: d.trackingMode ?? 'sections',
         updatedAt: d.updatedAt,
       }));
       this.projects.set(loaded);
@@ -491,6 +528,8 @@ export class ProjectStoreService {
       direction: project.direction,
       max_chunk_stitches: project.maxChunkStitches,
       queue_length: project.queueLength,
+      craft_mode: project.craftMode ?? 'tapestry',
+      tracking_mode: project.trackingMode ?? 'sections',
       updated_at: project.updatedAt,
     };
   }
@@ -507,6 +546,8 @@ export class ProjectStoreService {
       direction: row.direction,
       maxChunkStitches: row.max_chunk_stitches,
       queueLength: row.queue_length,
+      craftMode: row.craft_mode ?? 'tapestry',
+      trackingMode: row.tracking_mode ?? 'sections',
       updatedAt: row.updated_at,
     };
   }

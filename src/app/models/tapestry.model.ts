@@ -4,6 +4,10 @@ export type StitchDirection =
   | 'top-down-serpentine'
   | 'top-down-ltr';
 
+export type CraftMode = 'tapestry' | 'alpha';
+
+export type TrackingMode = 'sections' | 'row-strip';
+
 export interface StitchColor {
   id: string;
   symbol: string;
@@ -32,6 +36,10 @@ export interface TapestryProject {
   maxChunkStitches: number;
   /** Number of upcoming sections to display in the queue. */
   queueLength: number;
+  /** Craft preset: tapestry crochet (default) or alpha knot pattern. */
+  craftMode?: CraftMode;
+  /** Tracking style: contiguous color runs (default) or knot-by-knot row strip. */
+  trackingMode?: TrackingMode;
   updatedAt: string;
 }
 

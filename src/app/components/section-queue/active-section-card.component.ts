@@ -35,6 +35,9 @@ import { SectionEngineService } from '../../services/section-engine.service';
         <div class="active-top">
           <span class="coords">
             R{{ sec.displayRow }} · {{ sec.startCol }}–{{ sec.endCol }}
+            @if (isAlpha()) {
+              <span class="alpha-dir">{{ sec.rowDirection === 'ltr' ? 'FWD' : 'BWD' }}</span>
+            }
             <svg class="dir-icon" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6">
               @if (sec.rowDirection === 'rtl') {
                 <path d="M11 7H3M6 4L3 7l3 3" stroke-linecap="round" stroke-linejoin="round" />
@@ -42,6 +45,9 @@ import { SectionEngineService } from '../../services/section-engine.service';
                 <path d="M3 7h8M8 4l3 3-3 3" stroke-linecap="round" stroke-linejoin="round" />
               }
             </svg>
+            @if (isAlpha()) {
+              <span class="strings-pill">{{ project().width }} str</span>
+            }
             @if (gamification.config().enabled && currentRowIsBoss()) {
               <span class="game-tag boss" title="Dense row (1.5× XP)">DENSE 1.5×</span>
             }
@@ -134,7 +140,7 @@ import { SectionEngineService } from '../../services/section-engine.service';
           </div>
         }
 
-        @if (underneathRuns().length > 0) {
+        @if (!isAlpha() && underneathRuns().length > 0) {
           <div
             class="under-wrap"
             [title]="sec.rowDirection === 'ltr' ? 'Previous row below (flipped for →)' : 'Previous row below'"
@@ -495,6 +501,20 @@ import { SectionEngineService } from '../../services/section-engine.service';
       border-radius: 4px;
     }
 
+    .alpha-dir {
+      color: #d9a679;
+      font-weight: 700;
+    }
+
+    .strings-pill {
+      font-size: 0.64rem;
+      color: #a89f94;
+      background: #24201d;
+      border: 1px solid #2e2925;
+      border-radius: 4px;
+      padding: 1px 5px;
+    }
+
     .game-tag.boss {
       background: rgba(212, 180, 131, 0.14);
       border: 1px solid rgba(212, 180, 131, 0.4);
@@ -591,6 +611,7 @@ export class ActiveSectionCardComponent {
   readonly undoClicked = output<void>();
 
   readonly xpPops = signal<XpAwardResult[]>([]);
+  readonly isAlpha = computed(() => this.project().craftMode === 'alpha');
 
   readonly nextAppearance = computed(() => {
     const sec = this.active();

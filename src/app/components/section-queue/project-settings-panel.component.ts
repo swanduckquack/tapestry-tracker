@@ -1,6 +1,11 @@
 import { ChangeDetectionStrategy, Component, inject, input, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { StitchDirection, TapestryProject } from '../../models/tapestry.model';
+import {
+  CraftMode,
+  StitchDirection,
+  TapestryProject,
+  TrackingMode,
+} from '../../models/tapestry.model';
 import { WakeLockService } from '../../services/wake-lock.service';
 
 @Component({
@@ -9,6 +14,61 @@ import { WakeLockService } from '../../services/wake-lock.service';
   imports: [FormsModule],
   template: `
     <div class="controls-card">
+      <div class="control-row">
+        <span class="ctrl-label">
+          <svg class="ctrl-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+            <rect x="2.5" y="2.5" width="11" height="11" rx="2" />
+            <path d="M2.5 8h11M8 2.5v11" />
+          </svg>
+          Craft
+        </span>
+        <div class="chip-group">
+          <button
+            type="button"
+            class="chip"
+            [class.active]="(project().craftMode ?? 'tapestry') === 'tapestry'"
+            (click)="selectCraft('tapestry')"
+          >
+            Tapestry
+          </button>
+          <button
+            type="button"
+            class="chip"
+            [class.active]="project().craftMode === 'alpha'"
+            (click)="selectCraft('alpha')"
+          >
+            Alpha
+          </button>
+        </div>
+      </div>
+
+      <div class="control-row">
+        <span class="ctrl-label">
+          <svg class="ctrl-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+            <path d="M3 5h10M3 8h6M3 11h10" stroke-linecap="round" />
+          </svg>
+          Track
+        </span>
+        <div class="chip-group">
+          <button
+            type="button"
+            class="chip"
+            [class.active]="(project().trackingMode ?? 'sections') === 'sections'"
+            (click)="settingsChanged.emit({ trackingMode: 'sections' })"
+          >
+            Runs
+          </button>
+          <button
+            type="button"
+            class="chip"
+            [class.active]="project().trackingMode === 'row-strip'"
+            (click)="settingsChanged.emit({ trackingMode: 'row-strip' })"
+          >
+            Row Strip
+          </button>
+        </div>
+      </div>
+
       <div class="control-row">
         <label for="jumpRow" class="ctrl-label">
           <svg class="ctrl-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
@@ -295,9 +355,27 @@ export class ProjectSettingsPanelComponent {
     direction?: StitchDirection;
     maxChunkStitches?: number;
     queueLength?: number;
+    craftMode?: CraftMode;
+    trackingMode?: TrackingMode;
   }>();
 
   readonly jumpRowInput = signal<number | null>(null);
+
+  selectCraft(craft: CraftMode): void {
+    if (craft === 'alpha') {
+      this.settingsChanged.emit({
+        craftMode: 'alpha',
+        direction: 'top-down-serpentine',
+        trackingMode: 'row-strip',
+      });
+    } else {
+      this.settingsChanged.emit({
+        craftMode: 'tapestry',
+        direction: 'bottom-up-serpentine',
+        trackingMode: 'sections',
+      });
+    }
+  }
 
   jumpToRow(): void {
     const rowNum = this.jumpRowInput();

@@ -1,8 +1,15 @@
 import { ChangeDetectionStrategy, Component, input, output, signal } from '@angular/core';
-import { StitchDirection, StitchSection, TapestryProject } from '../../models/tapestry.model';
+import {
+  CraftMode,
+  StitchDirection,
+  StitchSection,
+  TapestryProject,
+  TrackingMode,
+} from '../../models/tapestry.model';
 import { ActiveSectionCardComponent } from './active-section-card.component';
 import { ProjectSettingsPanelComponent } from './project-settings-panel.component';
 import { RowProgressStripComponent } from './row-progress-strip.component';
+import { RowStripTrackerComponent } from './row-strip-tracker.component';
 
 @Component({
   selector: 'app-section-queue',
@@ -10,6 +17,7 @@ import { RowProgressStripComponent } from './row-progress-strip.component';
   imports: [
     RowProgressStripComponent,
     ActiveSectionCardComponent,
+    RowStripTrackerComponent,
     ProjectSettingsPanelComponent,
   ],
   template: `
@@ -21,16 +29,28 @@ import { RowProgressStripComponent } from './row-progress-strip.component';
         (stripSegmentClicked)="stripSegmentClicked.emit($event)"
       />
 
-      <app-active-section-card
-        [project]="project()"
-        [active]="sections()[0] ?? null"
-        [nextSections]="sections().slice(1, 3)"
-        [canUndo]="canUndo()"
-        [cmPerStitch]="cmPerStitch()"
-        (completeClicked)="completeClicked.emit()"
-        (advanceStitchesClicked)="advanceStitchesClicked.emit($event)"
-        (undoClicked)="undoClicked.emit()"
-      />
+      @if (project().trackingMode === 'row-strip') {
+        <app-row-strip-tracker
+          [project]="project()"
+          [activeSection]="sections()[0] ?? null"
+          [canUndo]="canUndo()"
+          (advanceOneClicked)="advanceStitchesClicked.emit(1)"
+          (advanceToCountClicked)="advanceToCountClicked.emit($event)"
+          (completeSectionClicked)="completeClicked.emit()"
+          (undoClicked)="undoClicked.emit()"
+        />
+      } @else {
+        <app-active-section-card
+          [project]="project()"
+          [active]="sections()[0] ?? null"
+          [nextSections]="sections().slice(1, 3)"
+          [canUndo]="canUndo()"
+          [cmPerStitch]="cmPerStitch()"
+          (completeClicked)="completeClicked.emit()"
+          (advanceStitchesClicked)="advanceStitchesClicked.emit($event)"
+          (undoClicked)="undoClicked.emit()"
+        />
+      }
 
       <div class="panel-tabs">
         <button
@@ -275,6 +295,7 @@ export class SectionQueueComponent {
 
   readonly completeClicked = output<void>();
   readonly advanceStitchesClicked = output<number>();
+  readonly advanceToCountClicked = output<number>();
   readonly undoClicked = output<void>();
   readonly jumpToCountClicked = output<number>();
   readonly cmPerStitchChanged = output<number>();
@@ -284,6 +305,8 @@ export class SectionQueueComponent {
     direction?: StitchDirection;
     maxChunkStitches?: number;
     queueLength?: number;
+    craftMode?: CraftMode;
+    trackingMode?: TrackingMode;
   }>();
 
   readonly activeTab = signal<'queue' | 'settings'>('queue');

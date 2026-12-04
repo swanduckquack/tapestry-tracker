@@ -80,6 +80,7 @@ import { SessionSummaryService } from './services/session-summary.service';
                 [rowCelebration]="store.rowCelebrationEnabled()"
                 (completeClicked)="store.completeCurrentSection()"
                 (advanceStitchesClicked)="store.advanceStitches($event)"
+                (advanceToCountClicked)="store.advanceToCount($event)"
                 (undoClicked)="store.undo()"
                 (jumpToCountClicked)="store.jumpToCount($event)"
                 (cmPerStitchChanged)="store.setCmPerStitch($event)"
@@ -566,7 +567,11 @@ export class App {
 
     if (event.code === 'Space' || event.code === 'Enter') {
       event.preventDefault();
-      this.store.completeCurrentSection();
+      if (this.store.activeProject()?.trackingMode === 'row-strip') {
+        this.store.advanceStitches(1);
+      } else {
+        this.store.completeCurrentSection();
+      }
     } else if (event.key === 'z' || event.key === 'Z') {
       event.preventDefault();
       this.store.undo();

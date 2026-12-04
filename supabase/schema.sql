@@ -20,6 +20,12 @@ create table if not exists public.tapestry_projects (
 alter table public.tapestry_projects
   add column if not exists user_id uuid references auth.users(id) on delete cascade default auth.uid();
 
+alter table public.tapestry_projects
+  add column if not exists craft_mode text not null default 'tapestry';
+
+alter table public.tapestry_projects
+  add column if not exists tracking_mode text not null default 'sections';
+
 create index if not exists idx_tapestry_projects_user_updated
   on public.tapestry_projects (user_id, updated_at desc);
 
