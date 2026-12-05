@@ -36,7 +36,10 @@ import { ImageImportPanelComponent } from './image-import-panel.component';
       </div>
 
       @if (tab() === 'image') {
-        <app-image-import-panel (imported)="onImageImported($event)" />
+        <app-image-import-panel
+          (imported)="onImageImported($event)"
+          (replaced)="closed.emit()"
+        />
       } @else {
         @if (progress(); as prog) {
           <div class="progress-box">

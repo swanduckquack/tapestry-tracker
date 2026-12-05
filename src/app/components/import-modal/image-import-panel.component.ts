@@ -11,6 +11,7 @@ import {
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { CraftMode, TapestryProject } from '../../models/tapestry.model';
+import { ProjectStoreService } from '../../services/project-store.service';
 import { ColorPickerComponent } from '../shared/color-picker.component';
 import {
   computeAutoHeight,
@@ -158,24 +159,36 @@ import {
           <div class="dim-card">
             <div class="dim-head">
               <span class="opt-label">Grid Size</span>
-              <button
-                type="button"
-                class="lock-pill"
-                [class.active]="lockAspect()"
-                (click)="toggleLockAspect()"
-                [title]="lockAspect() ? 'Aspect ratio locked' : 'Aspect ratio unlocked'"
-              >
-                <svg class="mini-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
-                  @if (lockAspect()) {
-                    <rect x="4" y="7.5" width="8" height="6" rx="1.2" />
-                    <path d="M5.8 7.5V5.3a2.2 2.2 0 1 1 4.4 0v2.2" />
-                  } @else {
-                    <rect x="4" y="7.5" width="8" height="6" rx="1.2" />
-                    <path d="M5.8 7.5V5.3a2.2 2.2 0 0 1 4.2-.8" stroke-linecap="round" />
-                  }
-                </svg>
-                <span>{{ lockAspect() ? 'Locked' : 'Free' }}</span>
-              </button>
+              <div class="head-actions">
+                @if (store.activeProject(); as active) {
+                  <button
+                    type="button"
+                    class="lock-pill"
+                    (click)="matchActiveSize(active)"
+                    title="Copy width, height, and craft mode from your active project"
+                  >
+                    Match {{ active.width }}×{{ active.height }}
+                  </button>
+                }
+                <button
+                  type="button"
+                  class="lock-pill"
+                  [class.active]="lockAspect()"
+                  (click)="toggleLockAspect()"
+                  [title]="lockAspect() ? 'Aspect ratio locked' : 'Aspect ratio unlocked'"
+                >
+                  <svg class="mini-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+                    @if (lockAspect()) {
+                      <rect x="4" y="7.5" width="8" height="6" rx="1.2" />
+                      <path d="M5.8 7.5V5.3a2.2 2.2 0 1 1 4.4 0v2.2" />
+                    } @else {
+                      <rect x="4" y="7.5" width="8" height="6" rx="1.2" />
+                      <path d="M5.8 7.5V5.3a2.2 2.2 0 0 1 4.2-.8" stroke-linecap="round" />
+                    }
+                  </svg>
+                  <span>{{ lockAspect() ? 'Locked' : 'Free' }}</span>
+                </button>
+              </div>
             </div>
 
             <div class="param-row">
@@ -441,31 +454,51 @@ import {
                 }
               </span>
 
-              @if (customPalette()) {
-                <button type="button" class="text-btn" (click)="customPalette.set(null)">
-                  Auto palette
-                </button>
-              } @else {
-                <div class="slider-wrap">
-                  <input
-                    type="range"
-                    min="2"
-                    max="24"
-                    [ngModel]="clamp(maxColors(), 2, 24)"
-                    (ngModelChange)="onMaxColorsChange($event)"
-                    aria-label="Maximum colors slider"
-                  />
-                  <input
-                    type="number"
-                    class="num-input num-sm"
-                    min="2"
-                    max="32"
-                    [ngModel]="maxColors()"
-                    (ngModelChange)="onMaxColorsChange($event)"
-                    aria-label="Maximum colors"
-                  />
-                </div>
-              }
+              <div class="head-actions">
+                @if (store.activeProject(); as active) {
+                  <button
+                    type="button"
+                    class="text-btn subtle-link"
+                    (click)="useActivePalette(active)"
+                    title="Lock to the yarn colors from your active project"
+                  >
+                    Active colors
+                  </button>
+                }
+                @if (customPalette()) {
+                  <button type="button" class="text-btn" (click)="customPalette.set(null)">
+                    Auto
+                  </button>
+                } @else {
+                  <button
+                    type="button"
+                    class="text-btn"
+                    (click)="lockCurrentPalette()"
+                    title="Freeze these colors so tuning sliders won't change them"
+                  >
+                    Lock
+                  </button>
+                  <div class="slider-wrap">
+                    <input
+                      type="range"
+                      min="2"
+                      max="24"
+                      [ngModel]="clamp(maxColors(), 2, 24)"
+                      (ngModelChange)="onMaxColorsChange($event)"
+                      aria-label="Maximum colors slider"
+                    />
+                    <input
+                      type="number"
+                      class="num-input num-sm"
+                      min="2"
+                      max="32"
+                      [ngModel]="maxColors()"
+                      (ngModelChange)="onMaxColorsChange($event)"
+                      aria-label="Maximum colors"
+                    />
+                  </div>
+                }
+              </div>
             </div>
 
             @if (preview(); as prev) {
@@ -507,14 +540,27 @@ import {
             }
           </div>
 
-          <button
-            type="button"
-            class="primary-btn"
-            [disabled]="!preview()"
-            (click)="onCreate()"
-          >
-            Create Pattern
-          </button>
+          <div class="action-row">
+            <button
+              type="button"
+              class="primary-btn"
+              [disabled]="!preview()"
+              (click)="onCreate()"
+            >
+              Create Pattern
+            </button>
+            @if (store.activeProject(); as active) {
+              <button
+                type="button"
+                class="secondary-btn"
+                [disabled]="!preview()"
+                (click)="onReplaceCurrent()"
+                [title]="'Replace grid & colors on ' + active.name + ' while keeping your stitch progress'"
+              >
+                Update Current
+              </button>
+            }
+          </div>
         </div>
       </div>
     }
@@ -699,6 +745,53 @@ import {
       align-items: center;
       justify-content: space-between;
       gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .head-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .subtle-link {
+      color: #a89f94;
+    }
+
+    .subtle-link:hover {
+      color: #f2ede7;
+    }
+
+    .action-row {
+      display: flex;
+      gap: 8px;
+    }
+
+    .action-row .primary-btn {
+      flex: 1;
+    }
+
+    .secondary-btn {
+      background: #24201d;
+      color: #f2ede7;
+      border: 1px solid #3a332d;
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .secondary-btn:hover:not(:disabled) {
+      background: #2e2925;
+      border-color: #c98a5b;
+    }
+
+    .secondary-btn:disabled {
+      opacity: 0.45;
+      cursor: default;
     }
 
     .lock-pill {
@@ -1004,8 +1097,10 @@ import {
 })
 export class ImageImportPanelComponent {
   private readonly imgSvc = inject(ImagePatternService);
+  readonly store = inject(ProjectStoreService);
 
   readonly imported = output<TapestryProject>();
+  readonly replaced = output<void>();
 
   readonly source = signal<LoadedImageSource | null>(null);
   readonly isDragging = signal(false);
@@ -1295,11 +1390,48 @@ export class ImageImportPanelComponent {
     this.customPalette.set([...base, '#c98a5b']);
   }
 
+  lockCurrentPalette(): void {
+    const prev = this.preview();
+    if (!prev || prev.palette.length < 2) return;
+    this.customPalette.set(prev.palette.map((c) => c.hex));
+  }
+
+  matchActiveSize(active: TapestryProject): void {
+    this.lockAspect.set(false);
+    this.targetWidth.set(active.width);
+    this.targetHeight.set(active.height);
+    if (active.craftMode) {
+      this.craftMode.set(active.craftMode);
+    }
+  }
+
+  useActivePalette(active: TapestryProject): void {
+    const hexes = active.colors
+      .filter((c) => !c.mergedIntoId)
+      .map((c) => c.hex.toLowerCase());
+    if (hexes.length >= 2) {
+      this.customPalette.set(hexes);
+    }
+  }
+
   onCreate(): void {
     const prev = this.preview();
     if (!prev) return;
     const project = this.imgSvc.buildProject(this.projectName(), prev, this.craftMode());
     this.imported.emit(project);
+  }
+
+  onReplaceCurrent(): void {
+    const prev = this.preview();
+    if (!prev) return;
+    const built = this.imgSvc.buildProject(this.projectName(), prev, this.craftMode());
+    this.store.replaceActivePattern({
+      width: built.width,
+      height: built.height,
+      colors: built.colors,
+      grid: built.grid,
+    });
+    this.replaced.emit();
   }
 
   isLightHex(hex: string): boolean {

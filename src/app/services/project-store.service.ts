@@ -149,6 +149,25 @@ export class ProjectStoreService {
     if (active) this.renameProject(active.id, name);
   }
 
+  /** Replaces the active project's grid, dimensions, and colors while preserving progress & sessions. */
+  replaceActivePattern(next: Pick<TapestryProject, 'width' | 'height' | 'colors' | 'grid'>): void {
+    const current = this.activeProject();
+    if (!current) return;
+    const total = next.width * next.height;
+    const updated: TapestryProject = {
+      ...current,
+      width: next.width,
+      height: next.height,
+      colors: next.colors,
+      grid: next.grid,
+      completedCount: Math.min(current.completedCount, total),
+      updatedAt: new Date().toISOString(),
+    };
+    this.undoStack.set([]);
+    this.projects.update((list) => list.map((p) => (p.id === updated.id ? updated : p)));
+    this.persistAll(updated, true);
+  }
+
   deleteProject(id: string): void {
     this.projects.update((list) => list.filter((p) => p.id !== id));
     this.sessionStore.deleteProjectSessions(id);
