@@ -147,79 +147,65 @@ import { SessionSummaryService } from './services/session-summary.service';
       </div>
     }
 
-    @defer (when showImport()) {
-      @if (showImport()) {
-        <app-import-modal
-          (closed)="showImport.set(false)"
-          (imported)="store.addProject($event)"
-        />
-      }
+    @if (showImport()) {
+      <app-import-modal
+        (closed)="showImport.set(false)"
+        (imported)="store.addProject($event)"
+      />
     }
 
-    @defer (when showLegend()) {
-      @if (showLegend() && store.activeProject(); as project) {
-        <app-color-legend-modal
+    @if (showLegend() && store.activeProject(); as project) {
+      <app-color-legend-modal
+        [project]="project"
+        (closed)="showLegend.set(false)"
+        (colorRenamed)="store.renameColor($event.colorId, $event.name)"
+        (colorHexChanged)="store.updateColorHex($event.colorId, $event.hex)"
+        (colorReset)="store.resetColorHex($event)"
+        (allColorsReset)="store.resetAllColors()"
+        (colorMerged)="store.mergeColors($event.sourceId, $event.targetId)"
+      />
+    }
+
+    @if (showAuth()) {
+      <app-auth-sync-modal (closed)="showAuth.set(false)" />
+    }
+
+    @if (showSessions() && store.activeProject(); as project) {
+      <app-session-history-modal
+        [project]="project"
+        (closed)="showSessions.set(false)"
+        (startSessionClicked)="startActiveSession()"
+        (endSessionClicked)="endActiveSession()"
+        (batchLogClicked)="openBatchModal(null)"
+        (daySelected)="openDaySummary($event)"
+        (sessionSelected)="openSessionSummary($event)"
+      />
+    }
+
+    @if (showBatchModal() && store.activeProject(); as project) {
+      <app-batch-session-modal
+        [project]="project"
+        [presetRange]="batchPresetRange()"
+        (closed)="showBatchModal.set(false)"
+        (submitted)="onBatchSubmitted($event)"
+      />
+    }
+
+    @if (activeSummary(); as summary) {
+      @if (store.activeProject(); as project) {
+        <app-session-summary-modal
           [project]="project"
-          (closed)="showLegend.set(false)"
-          (colorRenamed)="store.renameColor($event.colorId, $event.name)"
-          (colorHexChanged)="store.updateColorHex($event.colorId, $event.hex)"
-          (colorReset)="store.resetColorHex($event)"
-          (allColorsReset)="store.resetAllColors()"
-          (colorMerged)="store.mergeColors($event.sourceId, $event.targetId)"
+          [summary]="summary"
+          (closed)="activeSummary.set(null)"
         />
       }
     }
 
-    @defer (when showAuth()) {
-      @if (showAuth()) {
-        <app-auth-sync-modal (closed)="showAuth.set(false)" />
-      }
-    }
-
-    @defer (when showSessions()) {
-      @if (showSessions() && store.activeProject(); as project) {
-        <app-session-history-modal
-          [project]="project"
-          (closed)="showSessions.set(false)"
-          (startSessionClicked)="startActiveSession()"
-          (endSessionClicked)="endActiveSession()"
-          (batchLogClicked)="openBatchModal(null)"
-          (daySelected)="openDaySummary($event)"
-          (sessionSelected)="openSessionSummary($event)"
-        />
-      }
-    }
-
-    @defer (when showBatchModal()) {
-      @if (showBatchModal() && store.activeProject(); as project) {
-        <app-batch-session-modal
-          [project]="project"
-          [presetRange]="batchPresetRange()"
-          (closed)="showBatchModal.set(false)"
-          (submitted)="onBatchSubmitted($event)"
-        />
-      }
-    }
-
-    @defer (when activeSummary() !== null) {
-      @if (activeSummary(); as summary) {
-        @if (store.activeProject(); as project) {
-          <app-session-summary-modal
-            [project]="project"
-            [summary]="summary"
-            (closed)="activeSummary.set(null)"
-          />
-        }
-      }
-    }
-
-    @defer (when showGamification()) {
-      @if (showGamification()) {
-        <app-gamification-modal
-          [project]="store.activeProject()"
-          (closed)="showGamification.set(false)"
-        />
-      }
+    @if (showGamification()) {
+      <app-gamification-modal
+        [project]="store.activeProject()"
+        (closed)="showGamification.set(false)"
+      />
     }
   `,
   styles: `
