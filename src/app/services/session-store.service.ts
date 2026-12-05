@@ -143,8 +143,15 @@ export class SessionStoreService {
     });
 
     effect(() => {
+      if (!this.supabase.authReady()) return;
+
       const userId = this.supabase.user()?.id ?? null;
-      const nextScope = userId ? `user_${userId}` : 'guest';
+      const expired = this.supabase.sessionExpired();
+      const nextScope = userId
+        ? `user_${userId}`
+        : expired
+          ? `user_${expired.userId}`
+          : 'guest';
 
       for (const timer of this.saveTimers.values()) clearTimeout(timer);
       this.saveTimers.clear();
@@ -156,7 +163,7 @@ export class SessionStoreService {
 
       if (this.supabase.isConfigured() && userId) {
         this.remoteAvailable.set(true);
-        this.loadFromSupabase(userId);
+        void this.loadFromSupabase(userId);
         this.subscribeRealtime(userId);
       } else {
         this.unsubscribeRealtime();
@@ -673,7 +680,29 @@ export class SessionStoreService {
     }
 
     const remote = ((data ?? []) as SupabaseSessionRow[]).map((r) => this.fromSupabaseRow(r));
-    this.sessions.set(remote);
+    const localSessions = this.sessions();
+    const localById = new Map(localSessions.map((s) => [s.id, s]));
+    const mergedMap = new Map<string, StitchSession>();
+
+    for (const r of remote) {
+      const local = localById.get(r.id);
+      if (local && local.updatedAt > r.updatedAt) {
+        mergedMap.set(local.id, local);
+        this.syncSessionToSupabase(local);
+      } else {
+        mergedMap.set(r.id, r);
+      }
+    }
+    for (const local of localSessions) {
+      if (!mergedMap.has(local.id)) {
+        mergedMap.set(local.id, local);
+        this.syncSessionToSupabase(local);
+      }
+    }
+
+    this.sessions.set(
+      Array.from(mergedMap.values()).sort((a, b) => b.startedAt.localeCompare(a.startedAt)),
+    );
     this.saveSessionsToLocal(scope);
   }
 

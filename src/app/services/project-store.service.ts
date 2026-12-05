@@ -14,6 +14,7 @@ import { SupabaseService } from './supabase.service';
 
 const LOCAL_PROJECTS_KEY = 'tapestry_projects_v1';
 const ACTIVE_PROJECT_KEY = 'tapestry_active_project_id';
+const DIRTY_PROJECTS_KEY = 'tapestry_dirty_projects_v1';
 const CM_PER_STITCH_KEY = 'tapestry_cm_per_stitch';
 const ROW_CELEBRATION_KEY = 'tapestry_row_celebration';
 
@@ -92,8 +93,17 @@ export class ProjectStoreService {
     this.loadFromLocal('guest');
 
     effect(() => {
+      if (!this.supabase.authReady()) return;
+
       const userId = this.supabase.user()?.id ?? null;
-      const nextScope = userId ? `user_${userId}` : 'guest';
+      const expired = this.supabase.sessionExpired();
+      // If a session expired unexpectedly, keep that user's workspace on screen so
+      // their edits keep saving into their account's local cache until they sign back in.
+      const nextScope = userId
+        ? `user_${userId}`
+        : expired
+          ? `user_${expired.userId}`
+          : 'guest';
 
       if (this.saveTimer) {
         clearTimeout(this.saveTimer);
@@ -107,14 +117,29 @@ export class ProjectStoreService {
       }
 
       if (this.supabase.isConfigured() && userId) {
-        this.loadFromSupabase(userId);
+        void this.loadFromSupabase(userId);
         this.subscribeRealtime(userId);
       } else {
         this.unsubscribeRealtime();
-        this.syncError.set(null);
-        this.syncStatus.set('local');
+        if (expired) {
+          this.syncStatus.set('error');
+          this.syncError.set('Session expired — sign in to sync local changes.');
+        } else {
+          this.syncError.set(null);
+          this.syncStatus.set('local');
+        }
       }
     });
+
+    // Retry unsynced local changes automatically when connection returns
+    if (typeof window !== 'undefined') {
+      window.addEventListener('online', () => {
+        const userId = this.supabase.getUserId();
+        if (userId && this.supabase.isConfigured()) {
+          void this.flushDirtyProjects(userId);
+        }
+      });
+    }
   }
 
   addProject(project: TapestryProject): void {
@@ -434,6 +459,9 @@ export class ProjectStoreService {
 
   private persistAll(changedProject: TapestryProject, immediate = false): void {
     this.saveToLocal();
+    if (this.currentScope !== 'guest') {
+      this.markDirty(changedProject.id, this.currentScope);
+    }
 
     const client = this.supabase.getClient();
     const userId = this.supabase.getUserId();
@@ -443,8 +471,12 @@ export class ProjectStoreService {
     this.syncStatus.set('syncing');
     this.syncError.set(null);
 
+    const scope = `user_${userId}`;
     const runUpsert = async () => {
       const errorMsg = await this.upsertProjectRow(changedProject, userId);
+      if (!errorMsg) {
+        this.clearDirty(changedProject.id, scope);
+      }
       this.syncError.set(errorMsg);
       this.syncStatus.set(errorMsg ? 'error' : 'synced');
     };
@@ -456,7 +488,11 @@ export class ProjectStoreService {
     }
   }
 
-  private async upsertProjectRow(project: TapestryProject, userId: string): Promise<string | null> {
+  private async upsertProjectRow(
+    project: TapestryProject,
+    userId: string,
+    allowAuthRetry = true,
+  ): Promise<string | null> {
     const client = this.supabase.getClient();
     if (!client) return null;
 
@@ -464,8 +500,23 @@ export class ProjectStoreService {
     const { error } = await client.from('tapestry_projects').upsert(row, { onConflict: 'id' });
     if (!error) return null;
 
-    // Fallback if Supabase table hasn't had craft_mode / tracking_mode columns added yet
     const msg = error.message ?? '';
+    // If JWT expired, try refreshing session once and retry
+    if (
+      allowAuthRetry &&
+      (error.code === 'PGRST301' ||
+        msg.toLowerCase().includes('jwt') ||
+        msg.toLowerCase().includes('unauthorized') ||
+        msg.toLowerCase().includes('row-level security'))
+    ) {
+      const refreshed = await this.supabase.refreshSession();
+      if (refreshed) {
+        return this.upsertProjectRow(project, userId, false);
+      }
+      return 'Session expired — sign in to sync local changes.';
+    }
+
+    // Fallback if Supabase table hasn't had craft_mode / tracking_mode columns added yet
     if (msg.includes('craft_mode') || msg.includes('tracking_mode') || error.code === 'PGRST204') {
       const { craft_mode: _cm, tracking_mode: _tm, ...legacyRow } = row;
       const retry = await client.from('tapestry_projects').upsert(legacyRow, { onConflict: 'id' });
@@ -481,6 +532,62 @@ export class ProjectStoreService {
 
   private activeProjectKey(scope: string): string {
     return scope === 'guest' ? ACTIVE_PROJECT_KEY : `${ACTIVE_PROJECT_KEY}_${scope}`;
+  }
+
+  private dirtyKey(scope: string): string {
+    return `${DIRTY_PROJECTS_KEY}_${scope}`;
+  }
+
+  private getDirtySet(scope: string): Set<string> {
+    try {
+      const raw = localStorage.getItem(this.dirtyKey(scope));
+      if (!raw) return new Set();
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? new Set(parsed.filter((x) => typeof x === 'string')) : new Set();
+    } catch {
+      return new Set();
+    }
+  }
+
+  private markDirty(id: string, scope: string): void {
+    try {
+      const set = this.getDirtySet(scope);
+      set.add(id);
+      localStorage.setItem(this.dirtyKey(scope), JSON.stringify([...set]));
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  private clearDirty(id: string, scope: string): void {
+    try {
+      const set = this.getDirtySet(scope);
+      if (set.delete(id)) {
+        localStorage.setItem(this.dirtyKey(scope), JSON.stringify([...set]));
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  private async flushDirtyProjects(userId: string): Promise<void> {
+    const scope = `user_${userId}`;
+    const dirty = this.getDirtySet(scope);
+    if (dirty.size === 0) return;
+
+    this.syncStatus.set('syncing');
+    let lastError: string | null = null;
+    for (const proj of this.projects()) {
+      if (!dirty.has(proj.id)) continue;
+      const err = await this.upsertProjectRow(proj, userId);
+      if (!err) {
+        this.clearDirty(proj.id, scope);
+      } else {
+        lastError = err;
+      }
+    }
+    this.syncError.set(lastError);
+    this.syncStatus.set(lastError ? 'error' : 'synced');
   }
 
   private saveToLocal(scope = this.currentScope): void {
@@ -575,19 +682,62 @@ export class ProjectStoreService {
     }
 
     const remoteProjects = ((data ?? []) as SupabaseRow[]).map((r) => this.fromSupabaseRow(r));
-    this.projects.set(remoteProjects);
+    const localProjects = this.projects();
+    const localById = new Map(localProjects.map((p) => [p.id, p]));
+    const dirtyIds = this.getDirtySet(scope);
+
+    // Merge remote with this account's local cache so newer local progress is NEVER lost
+    const mergedMap = new Map<string, TapestryProject>();
+    const toUpload: TapestryProject[] = [];
+
+    for (const remote of remoteProjects) {
+      const local = localById.get(remote.id);
+      if (local && (dirtyIds.has(local.id) || local.updatedAt > remote.updatedAt)) {
+        mergedMap.set(local.id, local);
+        toUpload.push(local);
+      } else {
+        mergedMap.set(remote.id, remote);
+        this.clearDirty(remote.id, scope);
+      }
+    }
+
+    // Preserve any locally created projects that haven't finished uploading yet
+    for (const local of localProjects) {
+      if (!mergedMap.has(local.id) && dirtyIds.has(local.id)) {
+        mergedMap.set(local.id, local);
+        toUpload.push(local);
+      }
+    }
+
+    const merged = Array.from(mergedMap.values()).sort((a, b) =>
+      b.updatedAt.localeCompare(a.updatedAt),
+    );
+    this.projects.set(merged);
 
     const savedActive = localStorage.getItem(this.activeProjectKey(scope));
-    if (savedActive && remoteProjects.some((p) => p.id === savedActive)) {
+    if (savedActive && merged.some((p) => p.id === savedActive)) {
       this.activeProjectId.set(savedActive);
-    } else if (remoteProjects.length > 0) {
-      this.activeProjectId.set(remoteProjects[0].id);
+    } else if (merged.length > 0) {
+      this.activeProjectId.set(merged[0].id);
     } else {
       this.activeProjectId.set(null);
     }
 
     this.saveToLocal(scope);
-    this.syncStatus.set('synced');
+
+    // Push any locally newer / unsynced projects back up to Supabase
+    let uploadError: string | null = null;
+    for (const proj of toUpload) {
+      const err = await this.upsertProjectRow(proj, userId);
+      if (!err) {
+        this.clearDirty(proj.id, scope);
+      } else {
+        uploadError = err;
+      }
+    }
+
+    this.syncError.set(uploadError);
+    this.syncStatus.set(uploadError ? 'error' : 'synced');
   }
 
   private subscribeRealtime(userId: string): void {

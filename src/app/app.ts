@@ -26,6 +26,7 @@ import { PdfParserService } from './services/pdf-parser.service';
 import { ProjectStoreService } from './services/project-store.service';
 import { SessionStoreService } from './services/session-store.service';
 import { SessionSummaryService } from './services/session-summary.service';
+import { SupabaseService } from './services/supabase.service';
 
 @Component({
   selector: 'app-root',
@@ -56,6 +57,15 @@ import { SessionSummaryService } from './services/session-summary.service';
         (startSessionClicked)="startActiveSession()"
         (endSessionClicked)="endActiveSession()"
       />
+
+      @if (supabase.sessionExpired(); as exp) {
+        <div class="session-banner" role="alert">
+          <span>Session expired ({{ exp.email }}) — your progress is still saved locally.</span>
+          <button type="button" class="banner-btn" (click)="showAuth.set(true)">
+            Sign in to sync
+          </button>
+        </div>
+      }
 
       <main class="workspace">
         @if (store.activeProject(); as project) {
@@ -216,6 +226,35 @@ import { SessionSummaryService } from './services/session-summary.service';
       height: 100dvh;
       overflow: hidden;
       background: #141210;
+    }
+
+    .session-banner {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 6px 12px;
+      background: rgba(201, 138, 91, 0.14);
+      border-bottom: 1px solid rgba(201, 138, 91, 0.36);
+      color: #f2ede7;
+      font-size: 0.76rem;
+      flex-shrink: 0;
+      flex-wrap: wrap;
+    }
+
+    .banner-btn {
+      background: #c98a5b;
+      color: #141210;
+      border: none;
+      border-radius: 6px;
+      padding: 3px 9px;
+      font-size: 0.72rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .banner-btn:hover {
+      background: #d9a679;
     }
 
     .workspace {
@@ -412,6 +451,7 @@ export class App {
   readonly store = inject(ProjectStoreService);
   readonly sessionStore = inject(SessionStoreService);
   readonly gamification = inject(GamificationService);
+  readonly supabase = inject(SupabaseService);
   private readonly summarySvc = inject(SessionSummaryService);
   private readonly parser = inject(PdfParserService);
   private readonly destroyRef = inject(DestroyRef);
