@@ -128,6 +128,8 @@ export function nearestColorName(rgb: Rgb): string {
   return best;
 }
 
+export const MAX_PATTERN_DIM = 2000;
+
 /** Computes target height preserving visual aspect ratio for square or crochet-SC stitches. */
 export function computeAutoHeight(
   naturalWidth: number,
@@ -138,7 +140,7 @@ export function computeAutoHeight(
   if (naturalWidth <= 0 || naturalHeight <= 0) return targetWidth;
   // Single crochet stitches are slightly taller than wide (~1.12x)
   const ratioFactor = stitchRatio === 'crochet-sc' ? 0.88 : 1.0;
-  return Math.max(4, Math.min(500, Math.round((naturalHeight / naturalWidth) * targetWidth * ratioFactor)));
+  return Math.max(4, Math.min(MAX_PATTERN_DIM, Math.round((naturalHeight / naturalWidth) * targetWidth * ratioFactor)));
 }
 
 /** Applies brightness (-100..100), contrast (-100..100), and saturation (-100..100) to an RGB pixel. */
@@ -596,15 +598,17 @@ export class ImagePatternService {
     source: LoadedImageSource,
     options: ImagePatternOptions,
   ): ImagePatternPreview {
-    const w = Math.max(4, Math.min(400, Math.round(options.width)));
-    const h = Math.max(4, Math.min(500, Math.round(options.height)));
-    const bgKey = source.hasTransparency ? options.bgColor || '#f2ede7' : 'opaque';
+    const w = Math.max(4, Math.min(MAX_PATTERN_DIM, Math.round(options.width)));
+    const h = Math.max(4, Math.min(MAX_PATTERN_DIM, Math.round(options.height)));
+    const maxDim = Math.max(source.naturalWidth, source.naturalHeight, 1);
+    // Keep small patterns fast (640px buffer), scale buffer up cleanly for large high-res patterns
+    const desiredBuf = Math.max(640, Math.min(MAX_PATTERN_DIM, Math.max(w, h) * 2));
+    const bufCap = Math.min(maxDim, desiredBuf);
+    const bgKey = `${source.hasTransparency ? options.bgColor || '#f2ede7' : 'opaque'}:${bufCap}`;
 
     let cached = this.bufferCache.get(source.image);
     if (!cached || cached.bgKey !== bgKey) {
-      // Cap working buffer to 640px max side so live slider drags stay at 60fps
-      const maxDim = Math.max(source.naturalWidth, source.naturalHeight, 1);
-      const scale = Math.min(1, 640 / maxDim);
+      const scale = Math.min(1, bufCap / maxDim);
       const sw = Math.max(1, Math.round(source.naturalWidth * scale));
       const sh = Math.max(1, Math.round(source.naturalHeight * scale));
 

@@ -18,6 +18,7 @@ import {
   ImagePatternService,
   ImageSamplingMode,
   LoadedImageSource,
+  MAX_PATTERN_DIM,
   StitchAspectRatio,
 } from '../../services/image-pattern.service';
 
@@ -183,8 +184,8 @@ import {
                 type="range"
                 class="param-slider"
                 min="8"
-                max="200"
-                [ngModel]="clamp(targetWidth(), 8, 200)"
+                [max]="sliderMaxWidth()"
+                [ngModel]="clamp(targetWidth(), 8, sliderMaxWidth())"
                 (ngModelChange)="onWidthChange($event)"
                 aria-label="Width slider"
               />
@@ -192,7 +193,7 @@ import {
                 type="number"
                 class="num-input"
                 min="4"
-                max="400"
+                [max]="maxDim"
                 [ngModel]="targetWidth()"
                 (ngModelChange)="onWidthChange($event)"
                 aria-label="Width"
@@ -205,8 +206,8 @@ import {
                 type="range"
                 class="param-slider"
                 min="8"
-                max="200"
-                [ngModel]="clamp(targetHeight(), 8, 200)"
+                [max]="sliderMaxHeight()"
+                [ngModel]="clamp(targetHeight(), 8, sliderMaxHeight())"
                 (ngModelChange)="onHeightChange($event)"
                 aria-label="Height slider"
               />
@@ -214,7 +215,7 @@ import {
                 type="number"
                 class="num-input"
                 min="4"
-                max="500"
+                [max]="maxDim"
                 [ngModel]="targetHeight()"
                 (ngModelChange)="onHeightChange($event)"
                 aria-label="Height"
@@ -1037,6 +1038,14 @@ export class ImageImportPanelComponent {
   private lastDragPt: { x: number; y: number } | null = null;
   private lastPinchDist: number | null = null;
 
+  readonly maxDim = MAX_PATTERN_DIM;
+  readonly sliderMaxWidth = computed(() =>
+    Math.min(MAX_PATTERN_DIM, Math.max(400, this.source()?.naturalWidth ?? 400, this.targetWidth())),
+  );
+  readonly sliderMaxHeight = computed(() =>
+    Math.min(MAX_PATTERN_DIM, Math.max(400, this.source()?.naturalHeight ?? 400, this.targetHeight())),
+  );
+
   readonly hasTuningChanges = computed(
     () =>
       this.detailBoost() !== 0 ||
@@ -1249,13 +1258,13 @@ export class ImageImportPanelComponent {
   }
 
   onWidthChange(val: number): void {
-    const clean = Math.max(4, Math.min(400, Math.round(+val || 4)));
+    const clean = Math.max(4, Math.min(MAX_PATTERN_DIM, Math.round(+val || 4)));
     this.targetWidth.set(clean);
     this.recomputeHeightIfLocked();
   }
 
   onHeightChange(val: number): void {
-    const clean = Math.max(4, Math.min(500, Math.round(+val || 4)));
+    const clean = Math.max(4, Math.min(MAX_PATTERN_DIM, Math.round(+val || 4)));
     this.lockAspect.set(false);
     this.targetHeight.set(clean);
   }
