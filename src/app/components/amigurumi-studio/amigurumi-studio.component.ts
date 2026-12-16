@@ -210,6 +210,7 @@ type SidebarTab = 'assemble' | 'track' | 'pattern';
             [assemblyProps]="assemblyProps()"
             [selectedAssembly]="selectedAssembly()"
             [gizmoMode]="gizmoMode()"
+            [axisLock]="axisLock()"
             (partClicked)="selectPart($event)"
             (assemblySelected)="selectedAssembly.set($event)"
             (assemblyTransformChanged)="onGizmoTransformChanged($event)"
@@ -1483,6 +1484,7 @@ export class AmigurumiStudioComponent {
   readonly assemblyMode = signal<boolean>(this.savedState?.assemblyMode ?? true);
   readonly assemblyLiveProgress = signal<boolean>(false);
   readonly gizmoMode = signal<GizmoMode>('translate');
+  readonly axisLock = signal<'all' | 'x' | 'y' | 'z' | 'yz' | 'xz' | 'xy'>('all');
   readonly mirrorPairs = signal<boolean>(true);
   readonly selectedAssembly = signal<AssemblySelection | null>(null);
   readonly assemblyTransforms = signal<AssemblyTransform[]>([]);
@@ -1499,7 +1501,7 @@ export class AmigurumiStudioComponent {
   );
   readonly progressMap = signal<Record<string, PartTrackProgress>>(this.loadSavedProgress());
   readonly undoStack = signal<{ partId: string; completedRounds: number; stitchInRound: number }[]>([]);
-  readonly cameraCommand = signal<{ action: CameraCommandType; seq: number } | null>(null);
+  readonly cameraCommand = signal<{ action: CameraCommandType | 'back' | 'left'; seq: number } | null>(null);
   private camCmdSeq = 0;
 
   readonly isScaled = computed(
@@ -2098,12 +2100,116 @@ export class AmigurumiStudioComponent {
     const tag = target?.tagName?.toLowerCase();
     if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
 
+    const key = event.key.toLowerCase();
+    const sendCam = (action: CameraCommandType | 'back' | 'left') => {
+      event.preventDefault();
+      this.camCmdSeq++;
+      this.cameraCommand.set({ action, seq: this.camCmdSeq });
+    };
+
+    // Universal Blender camera hotkeys (work in both Assemble 3D and Track modes)
+    if (key === '1' || event.code === 'Numpad1') {
+      sendCam(event.ctrlKey ? 'back' : 'front');
+      return;
+    }
+    if (key === '3' || event.code === 'Numpad3') {
+      sendCam(event.ctrlKey ? 'left' : 'side');
+      return;
+    }
+    if (key === '7' || event.code === 'Numpad7') {
+      sendCam(event.ctrlKey ? 'bottom' : 'top');
+      return;
+    }
+    if (key === '4' || event.code === 'Numpad4') {
+      sendCam('rotate_left');
+      return;
+    }
+    if (key === '6' || event.code === 'Numpad6') {
+      sendCam('rotate_right');
+      return;
+    }
+    if (key === '8' || event.code === 'Numpad8') {
+      sendCam('tilt_up');
+      return;
+    }
+    if (key === '2' || event.code === 'Numpad2') {
+      sendCam('tilt_down');
+      return;
+    }
+    if (key === '.' || key === 'f' || event.code === 'NumpadDecimal') {
+      sendCam('focus');
+      return;
+    }
+    if (key === 'home' || key === '0' || event.code === 'Numpad0') {
+      sendCam('reset');
+      return;
+    }
+    if (key === '=' || key === '+' || event.code === 'NumpadAdd') {
+      sendCam('zoom_in');
+      return;
+    }
+    if (key === '-' || event.code === 'NumpadSubtract') {
+      sendCam('zoom_out');
+      return;
+    }
+
     if (this.assemblyMode()) {
-      if (event.key === 'g' || event.key === 'G') {
+      // Alt+G: reset selected piece position; Alt+R: reset rotation
+      if (event.altKey && key === 'g') {
+        event.preventDefault();
+        if (this.selectedTransform()) {
+          this.updateSelectedTransform('x', 0);
+          this.updateSelectedTransform('y', 0);
+          this.updateSelectedTransform('z', 0);
+        }
+        return;
+      }
+      if (event.altKey && key === 'r') {
+        event.preventDefault();
+        if (this.selectedTransform()) {
+          this.updateSelectedTransform('rx', 0);
+          this.updateSelectedTransform('ry', 0);
+          this.updateSelectedTransform('rz', 0);
+        }
+        return;
+      }
+      // Alt+H: unhide all; H: hide selected
+      if (event.altKey && key === 'h') {
+        event.preventDefault();
+        this.assemblyTransforms.update((list) => list.map((t) => ({ ...t, visible: true })));
+        this.assemblyProps.update((list) => list.map((p) => ({ ...p, visible: true })));
+        return;
+      }
+      if (key === 'h') {
+        const sel = this.selectedAssembly();
+        if (sel) {
+          event.preventDefault();
+          if (sel.kind === 'part') this.toggleTransformVisible(sel.id);
+          else this.togglePropVisible(sel.id);
+          this.selectedAssembly.set(null);
+        }
+        return;
+      }
+
+      // G = Grab/Move, R = Rotate
+      if (key === 'g') {
         this.gizmoMode.set('translate');
-      } else if (event.key === 'r' || event.key === 'R') {
+        this.axisLock.set('all');
+      } else if (key === 'r') {
         this.gizmoMode.set('rotate');
+        this.axisLock.set('all');
+      } else if (key === 'x' || key === 'y' || key === 'z') {
+        // Blender axis lock (X/Y/Z) or plane lock (Shift+X/Y/Z)
+        const desired = event.shiftKey
+          ? key === 'x'
+            ? 'yz'
+            : key === 'y'
+              ? 'xz'
+              : 'xy'
+          : key;
+        this.axisLock.set(this.axisLock() === desired ? 'all' : desired);
       } else if (event.key === 'Escape') {
+        this.axisLock.set('all');
         this.selectedAssembly.set(null);
       }
       return;

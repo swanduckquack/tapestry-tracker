@@ -8,6 +8,7 @@ import {
   inject,
   input,
   output,
+  signal,
   viewChild,
 } from '@angular/core';
 import * as THREE from 'three';
@@ -38,35 +39,53 @@ export interface PartTrackProgress {
 
       <div class="viewport-controls" role="group" aria-label="3D Camera controls">
         <div class="vp-group">
-          <button type="button" class="vp-btn" (click)="orbitBy(Math.PI / 4, 0)" title="Rotate left">↺</button>
-          <button type="button" class="vp-btn" (click)="orbitBy(-Math.PI / 4, 0)" title="Rotate right">↻</button>
-          <button type="button" class="vp-btn" (click)="zoomBy(1.35)" title="Zoom out">−</button>
-          <button type="button" class="vp-btn" (click)="zoomBy(0.74)" title="Zoom in">+</button>
+          <button
+            type="button"
+            class="vp-btn"
+            [class.accent]="trackpadMode()"
+            (click)="trackpadMode.set(!trackpadMode())"
+            title="Trackpad mode: 2-finger orbit, Shift+2-finger pan, pinch zoom. Mouse mode: scroll zoom, MMB orbit, Shift+MMB pan."
+          >
+            {{ trackpadMode() ? 'Trackpad' : 'Mouse' }}
+          </button>
         </div>
         <div class="vp-group">
-          <button type="button" class="vp-btn accent" (click)="focusActiveRound()" title="Focus on current working round">
+          <button type="button" class="vp-btn" (click)="orbitBy(Math.PI / 4, 0)" title="Rotate left (Numpad 4)">↺</button>
+          <button type="button" class="vp-btn" (click)="orbitBy(-Math.PI / 4, 0)" title="Rotate right (Numpad 6)">↻</button>
+          <button type="button" class="vp-btn" (click)="zoomBy(1.35)" title="Zoom out (-)">−</button>
+          <button type="button" class="vp-btn" (click)="zoomBy(0.74)" title="Zoom in (+)">+</button>
+        </div>
+        <div class="vp-group">
+          <button type="button" class="vp-btn accent" (click)="focusActiveOrSelected()" title="Focus selected / current round (F or .)">
             Focus
           </button>
-          <button type="button" class="vp-btn" (click)="setViewPreset('top')" title="Top view">
+          <button type="button" class="vp-btn" (click)="setViewPreset('top')" title="Top view (7)">
             Top
           </button>
-          <button type="button" class="vp-btn" (click)="setViewPreset('front')" title="Front view">
+          <button type="button" class="vp-btn" (click)="setViewPreset('front')" title="Front view (1)">
             Front
           </button>
-          <button type="button" class="vp-btn" (click)="setViewPreset('side')" title="Side view">
+          <button type="button" class="vp-btn" (click)="setViewPreset('side')" title="Side view (3)">
             Side
           </button>
-          <button type="button" class="vp-btn" (click)="setViewPreset('bottom')" title="Bottom view">
+          <button type="button" class="vp-btn" (click)="setViewPreset('bottom')" title="Bottom view (Ctrl+7)">
             Bottom
           </button>
-          <button type="button" class="vp-btn" (click)="resetCamera()" title="Fit entire piece">
+          <button type="button" class="vp-btn" (click)="resetCamera()" title="Fit entire piece (Home)">
             Fit
           </button>
         </div>
       </div>
 
       <div class="viewport-hint">
-        Drag to orbit · Right-drag to pan · Scroll to zoom · Double-click piece to focus
+        @if (trackpadMode()) {
+          2-finger orbit · Shift+2-finger pan · Pinch zoom · 1/3/7 views · F focus
+        } @else {
+          MMB/Drag orbit · Shift+MMB/RMB pan · Scroll zoom · 1/3/7 views · F focus
+        }
+        @if (axisLock() !== 'all') {
+          · Axis: {{ axisLock().toUpperCase() }}
+        }
       </div>
     </div>
   `,
@@ -160,12 +179,14 @@ export class AmigurumiViewportComponent implements AfterViewInit {
   readonly trackingMode = input<boolean>(true);
   readonly progressByPart = input<Record<string, PartTrackProgress>>({});
   readonly autoFrameKey = input<string>('');
-  readonly cameraCommand = input<{ action: CameraCommandType; seq: number } | null>(null);
+  readonly cameraCommand = input<{ action: CameraCommandType | 'back' | 'left'; seq: number } | null>(null);
   readonly assemblyMode = input<boolean>(false);
   readonly assemblyTransforms = input<AssemblyTransform[]>([]);
   readonly assemblyProps = input<AssemblyProp[]>([]);
   readonly selectedAssembly = input<AssemblySelection | null>(null);
   readonly gizmoMode = input<GizmoMode>('translate');
+  readonly axisLock = input<'all' | 'x' | 'y' | 'z' | 'yz' | 'xz' | 'xy'>('all');
+  readonly trackpadMode = signal<boolean>(true);
   readonly partClicked = output<string>();
   readonly assemblySelected = output<AssemblySelection | null>();
   readonly assemblyTransformChanged = output<{
@@ -234,11 +255,15 @@ export class AmigurumiViewportComponent implements AfterViewInit {
       const props = this.assemblyProps();
       const sel = this.selectedAssembly();
       const gMode = this.gizmoMode();
+      const lock = this.axisLock();
 
       if (!this.scene || !this.contentGroup) return;
 
       if (this.transformControls) {
         this.transformControls.setMode(gMode);
+        this.transformControls.showX = lock === 'all' || lock.includes('x');
+        this.transformControls.showY = lock === 'all' || lock.includes('y');
+        this.transformControls.showZ = lock === 'all' || lock.includes('z');
       }
 
       if (!this.isDraggingGizmo) {
@@ -342,7 +367,14 @@ export class AmigurumiViewportComponent implements AfterViewInit {
     controls.rotateSpeed = 0.85;
     controls.panSpeed = 1.15;
     controls.zoomSpeed = 1.15;
+    controls.enableZoom = false; // Handled by our Blender + Trackpad wheel gesture handler
     controls.screenSpacePanning = true;
+    // Blender mouse mapping: Middle-drag orbits (Left-drag also orbits on empty space), Right-drag pans
+    controls.mouseButtons = {
+      LEFT: THREE.MOUSE.ROTATE,
+      MIDDLE: THREE.MOUSE.ROTATE,
+      RIGHT: THREE.MOUSE.PAN,
+    };
     controls.maxDistance = 260;
     controls.minDistance = 2.0;
     controls.minPolarAngle = 0.05;
@@ -351,6 +383,10 @@ export class AmigurumiViewportComponent implements AfterViewInit {
       this.cameraAnim = null;
     });
     this.controls = controls;
+
+    // Blender modifier mouse chords (Shift+MMB / Shift+Alt+LMB = Pan, Ctrl+MMB / Ctrl+Alt+LMB = Zoom)
+    // and intuitive laptop trackpad gestures (2-finger orbit, Shift+2-finger pan, Pinch zoom)
+    this.attachBlenderAndTrackpadGestures(renderer.domElement);
 
     // 3D TransformControls gizmo for interactive Assembly Mode
     const tControls = new TransformControls(camera, renderer.domElement);
@@ -482,7 +518,7 @@ export class AmigurumiViewportComponent implements AfterViewInit {
     animate();
   }
 
-  applyCameraCommand(action: CameraCommandType): void {
+  applyCameraCommand(action: CameraCommandType | 'back' | 'left'): void {
     switch (action) {
       case 'zoom_in':
         this.zoomBy(0.62);
@@ -506,11 +542,13 @@ export class AmigurumiViewportComponent implements AfterViewInit {
         this.orbitBy(Math.PI, 0);
         break;
       case 'focus':
-        this.focusActiveRound();
+        this.focusActiveOrSelected();
         break;
       case 'top':
       case 'front':
+      case 'back':
       case 'side':
+      case 'left':
       case 'bottom':
         this.setViewPreset(action);
         break;
@@ -518,6 +556,27 @@ export class AmigurumiViewportComponent implements AfterViewInit {
         this.resetCamera(true);
         break;
     }
+  }
+
+  focusActiveOrSelected(): void {
+    if (this.assemblyMode()) {
+      const sel = this.selectedAssembly();
+      if (sel) {
+        const obj = this.assemblyObjects.get(`${sel.kind}:${sel.id}`);
+        if (obj && this.camera && this.controls) {
+          const box = new THREE.Box3().setFromObject(obj);
+          const sphere = new THREE.Sphere();
+          box.getBoundingSphere(sphere);
+          const dist = Math.max(5.5, sphere.radius * 3.2);
+          const dir = this.camera.position.clone().sub(this.controls.target);
+          if (dir.lengthSq() < 1e-4) dir.set(0.45, 0.35, 0.82);
+          dir.normalize();
+          this.animateCameraTo(sphere.center.clone().addScaledVector(dir, dist), sphere.center, 260);
+          return;
+        }
+      }
+    }
+    this.focusActiveRound();
   }
 
   orbitBy(deltaAzimuthRad: number, deltaPolarRad: number): void {
@@ -573,7 +632,7 @@ export class AmigurumiViewportComponent implements AfterViewInit {
     this.animateCameraTo(endPos, target, 280);
   }
 
-  setViewPreset(preset: 'top' | 'front' | 'side' | 'bottom'): void {
+  setViewPreset(preset: 'top' | 'front' | 'back' | 'side' | 'left' | 'bottom'): void {
     if (!this.camera || !this.controls) return;
     const target = this.sceneCenter.clone();
     const dist = Math.max(7, this.sceneRadius * 2.35);
@@ -584,10 +643,138 @@ export class AmigurumiViewportComponent implements AfterViewInit {
       endPos.add(new THREE.Vector3(0, -dist * 0.9, 0.25));
     } else if (preset === 'side') {
       endPos.add(new THREE.Vector3(dist, dist * 0.12, 0));
+    } else if (preset === 'left') {
+      endPos.add(new THREE.Vector3(-dist, dist * 0.12, 0));
+    } else if (preset === 'back') {
+      endPos.add(new THREE.Vector3(0, dist * 0.12, -dist));
     } else {
       endPos.add(new THREE.Vector3(0, dist * 0.12, dist));
     }
     this.animateCameraTo(endPos, target, 280);
+  }
+
+  private attachBlenderAndTrackpadGestures(dom: HTMLElement): void {
+    // 1. Wheel / Trackpad gestures:
+    //    - Pinch-to-zoom (ctrlKey) -> smooth Zoom
+    //    - Shift + 2-finger scroll -> smooth Pan
+    //    - Trackpad mode 2-finger scroll -> smooth Orbit (discrete mouse wheel zooms in Mouse mode)
+    const onWheel = (ev: WheelEvent) => {
+      if (!this.camera || !this.controls) return;
+      ev.preventDefault();
+      this.cameraAnim = null;
+
+      // Trackpad pinch-to-zoom (browsers emit wheel + ctrlKey) or Mouse mode vertical scroll
+      const isDiscreteMouseWheel =
+        !this.trackpadMode() && ev.deltaX === 0 && !ev.shiftKey;
+
+      if (ev.ctrlKey || isDiscreteMouseWheel) {
+        const zoomFactor = Math.exp(ev.deltaY * (ev.ctrlKey ? 0.0085 : 0.0014));
+        const offset = this.camera.position.clone().sub(this.controls.target);
+        const nextDist = Math.max(2.0, Math.min(260, offset.length() * zoomFactor));
+        offset.normalize().multiplyScalar(nextDist);
+        this.camera.position.copy(this.controls.target).add(offset);
+        this.controls.update();
+        return;
+      }
+
+      // Shift + 2-finger scroll -> screen-space Pan (Blender trackpad pan)
+      if (ev.shiftKey) {
+        this.panCameraByPixels(ev.deltaX * 0.9, ev.deltaY * 0.9);
+        return;
+      }
+
+      // 2-finger swipe -> smooth Orbit (Blender trackpad orbit)
+      const offset = this.camera.position.clone().sub(this.controls.target);
+      const sph = new THREE.Spherical().setFromVector3(offset);
+      sph.theta -= ev.deltaX * 0.0048;
+      sph.phi = Math.max(0.06, Math.min(Math.PI - 0.06, sph.phi - ev.deltaY * 0.0048));
+      offset.setFromSpherical(sph);
+      this.camera.position.copy(this.controls.target).add(offset);
+      this.controls.update();
+    };
+
+    // 2. Blender Shift+MMB / Shift+Alt+LMB (Pan) & Ctrl+MMB / Ctrl+Alt+LMB (Drag-Zoom)
+    let chordMode: 'none' | 'pan' | 'zoom' = 'none';
+    let lastX = 0;
+    let lastY = 0;
+
+    const onPointerDown = (ev: PointerEvent) => {
+      const isMiddle = ev.button === 1;
+      const isAltLeft = ev.button === 0 && ev.altKey;
+      if (!isMiddle && !isAltLeft) return;
+
+      if (ev.shiftKey) {
+        chordMode = 'pan';
+      } else if (ev.ctrlKey || ev.metaKey) {
+        chordMode = 'zoom';
+      } else {
+        return;
+      }
+
+      ev.preventDefault();
+      this.cameraAnim = null;
+      lastX = ev.clientX;
+      lastY = ev.clientY;
+      if (this.controls) this.controls.enabled = false;
+    };
+
+    const onPointerMove = (ev: PointerEvent) => {
+      if (chordMode === 'none' || !this.camera || !this.controls) return;
+      const dx = ev.clientX - lastX;
+      const dy = ev.clientY - lastY;
+      lastX = ev.clientX;
+      lastY = ev.clientY;
+
+      if (chordMode === 'pan') {
+        this.panCameraByPixels(-dx, -dy);
+      } else if (chordMode === 'zoom') {
+        const factor = Math.exp(dy * 0.008);
+        const offset = this.camera.position.clone().sub(this.controls.target);
+        const nextDist = Math.max(2.0, Math.min(260, offset.length() * factor));
+        offset.normalize().multiplyScalar(nextDist);
+        this.camera.position.copy(this.controls.target).add(offset);
+        this.controls.update();
+      }
+    };
+
+    const onPointerUp = () => {
+      if (chordMode !== 'none') {
+        chordMode = 'none';
+        if (this.controls && !this.isDraggingGizmo) {
+          this.controls.enabled = true;
+        }
+      }
+    };
+
+    dom.addEventListener('wheel', onWheel, { passive: false });
+    dom.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+
+    this.destroyRef.onDestroy(() => {
+      dom.removeEventListener('wheel', onWheel);
+      dom.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+    });
+  }
+
+  private panCameraByPixels(dx: number, dy: number): void {
+    if (!this.camera || !this.controls || !this.renderer) return;
+    const dist = this.camera.position.distanceTo(this.controls.target);
+    const fovRad = (this.camera.fov * Math.PI) / 180;
+    const worldPerPx = (2 * dist * Math.tan(fovRad * 0.5)) / Math.max(1, this.renderer.domElement.clientHeight);
+
+    const right = new THREE.Vector3().setFromMatrixColumn(this.camera.matrix, 0);
+    const up = new THREE.Vector3().setFromMatrixColumn(this.camera.matrix, 1);
+
+    const delta = new THREE.Vector3()
+      .addScaledVector(right, dx * worldPerPx)
+      .addScaledVector(up, -dy * worldPerPx);
+
+    this.camera.position.add(delta);
+    this.controls.target.add(delta);
+    this.controls.update();
   }
 
   resetCamera(smooth = true): void {
