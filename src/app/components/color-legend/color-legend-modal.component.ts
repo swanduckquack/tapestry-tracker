@@ -15,6 +15,10 @@ import { StitchColor, TapestryProject } from '../../models/tapestry.model';
 import { SectionEngineService } from '../../services/section-engine.service';
 import { ModalShellComponent } from '../shared/modal-shell.component';
 import { ColorPickerComponent } from '../shared/color-picker.component';
+import {
+  SelectDropdownComponent,
+  SelectDropdownOption,
+} from '../shared/select-dropdown.component';
 
 interface YarnPreset {
   name: string;
@@ -43,7 +47,7 @@ const YARN_PRESETS: YarnPreset[] = [
 @Component({
   selector: 'app-color-legend-modal',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, ModalShellComponent, ColorPickerComponent],
+  imports: [FormsModule, ModalShellComponent, ColorPickerComponent, SelectDropdownComponent],
   template: `
     <app-modal-shell
       [title]="'Yarn Colors (' + project().colors.length + ')'"
@@ -115,22 +119,16 @@ const YARN_PRESETS: YarnPreset[] = [
 
                 <div class="merge-col">
                   <label class="merge-label">Merge into</label>
-                  <select
+                  <app-select-dropdown
                     class="merge-select"
-                    [ngModel]="color.mergedIntoId ?? ''"
-                    (ngModelChange)="
+                    size="sm"
+                    ariaLabel="Merge color into"
+                    [options]="getMergeOptions(color.id)"
+                    [value]="color.mergedIntoId ?? ''"
+                    (valueChange)="
                       colorMerged.emit({ sourceId: color.id, targetId: $event || undefined })
                     "
-                  >
-                    <option value="">None</option>
-                    @for (target of project().colors; track target.id) {
-                      @if (target.id !== color.id && !target.mergedIntoId) {
-                        <option [value]="target.id">
-                          {{ target.symbol }} — {{ target.name }}
-                        </option>
-                      }
-                    }
-                  </select>
+                  />
                 </div>
               </div>
 
@@ -277,14 +275,17 @@ const YARN_PRESETS: YarnPreset[] = [
       gap: 5px;
     }
 
-    .name-input,
-    .merge-select {
+    .name-input {
       background: #141210;
       color: #f2ede7;
       border: 1px solid #2e2925;
       border-radius: 6px;
       padding: 5px 8px;
       font-size: 0.82rem;
+    }
+
+    .merge-select {
+      width: 155px;
     }
 
     .meta-row {
@@ -398,6 +399,20 @@ export class ColorLegendModalComponent {
         this.drawPreview(canvas, proj);
       }
     });
+  }
+
+  getMergeOptions(colorId: string): SelectDropdownOption[] {
+    const opts: SelectDropdownOption[] = [{ value: '', label: 'None' }];
+    for (const target of this.project().colors) {
+      if (target.id !== colorId && !target.mergedIntoId) {
+        opts.push({
+          value: target.id,
+          label: `${target.symbol} — ${target.name}`,
+          swatch: target.hex,
+        });
+      }
+    }
+    return opts;
   }
 
   togglePresets(colorId: string): void {

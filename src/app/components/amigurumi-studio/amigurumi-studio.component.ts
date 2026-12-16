@@ -36,6 +36,10 @@ import {
   AmigurumiViewportComponent,
   PartTrackProgress,
 } from './amigurumi-viewport.component';
+import {
+  SelectDropdownComponent,
+  SelectDropdownOption,
+} from '../shared/select-dropdown.component';
 
 const STORAGE_KEY = 'amigurumi-studio-progress-v1';
 const STATE_STORAGE_KEY = 'amigurumi-studio-state-v1';
@@ -71,7 +75,7 @@ type SidebarTab = 'assemble' | 'track' | 'pattern';
   host: {
     '(window:keydown)': 'onKeyDown($event)',
   },
-  imports: [AmigurumiViewportComponent, AmigurumiImportModalComponent],
+  imports: [AmigurumiViewportComponent, AmigurumiImportModalComponent, SelectDropdownComponent],
   template: `
     <div class="studio-layout">
       <section class="stage-pane">
@@ -257,28 +261,17 @@ type SidebarTab = 'assemble' | 'track' | 'pattern';
 
       <aside class="sidebar-pane">
         <div class="preset-bar">
-          <select
-            class="preset-select"
-            aria-label="Select amigurumi pattern"
+          <app-select-dropdown
+            class="preset-dropdown"
+            [options]="patternDropdownOptions()"
             [value]="activePresetId()"
-            (change)="loadPreset($any($event.target).value)"
-          >
-            @if (savedPatterns().length > 0) {
-              <optgroup label="My Imported Patterns">
-                @for (sp of savedPatterns(); track sp.id) {
-                  <option [value]="sp.id">{{ sp.name }}</option>
-                }
-              </optgroup>
-            }
-            <optgroup label="Built-in Examples">
-              @for (preset of presets; track preset.id) {
-                <option [value]="preset.id">{{ preset.name }}</option>
-              }
-            </optgroup>
-            @if (activePresetId() === 'custom') {
-              <option value="custom">Unsaved Custom</option>
-            }
-          </select>
+            ariaLabel="Select amigurumi pattern"
+            actionLabel="Import Pattern"
+            (valueChange)="loadPreset($event)"
+            (renameOption)="renameCustomPattern($event)"
+            (deleteOption)="deleteCustomPattern($event)"
+            (actionClick)="showImportModal.set(true)"
+          />
 
           <button
             type="button"
@@ -289,16 +282,7 @@ type SidebarTab = 'assemble' | 'track' | 'pattern';
             + Import
           </button>
 
-          @if (isSavedCustomActive()) {
-            <button
-              type="button"
-              class="mini-btn danger"
-              (click)="deleteActiveCustomPattern()"
-              title="Delete this imported pattern"
-            >
-              ✕
-            </button>
-          } @else if (activePreset()?.sourceUrl; as url) {
+          @if (activePreset()?.sourceUrl; as url) {
             <a class="source-chip" [href]="url" target="_blank" rel="noopener noreferrer" title="Open original pattern">
               ↗
             </a>
@@ -1073,16 +1057,9 @@ type SidebarTab = 'assemble' | 'track' | 'pattern';
       min-width: 0;
     }
 
-    .preset-select {
+    .preset-dropdown {
       flex: 1;
       min-width: 0;
-      background: #141210;
-      color: #f2ede7;
-      border: 1px solid #3f3832;
-      border-radius: 8px;
-      padding: 7px 10px;
-      font-size: 0.82rem;
-      font-weight: 500;
     }
 
     .source-chip {
@@ -1538,6 +1515,29 @@ export class AmigurumiStudioComponent {
   readonly scaleQuickValues = [0.5, 0.75, 1, 1.25, 1.5];
 
   readonly savedPatterns = signal<SavedCustomPattern[]>(this.loadSavedPatterns());
+  readonly patternDropdownOptions = computed<SelectDropdownOption[]>(() => {
+    const opts: SelectDropdownOption[] = [];
+    for (const sp of this.savedPatterns()) {
+      opts.push({
+        value: sp.id,
+        label: sp.name,
+        group: 'My Imported Patterns',
+        renamable: true,
+        deletable: true,
+      });
+    }
+    for (const preset of this.presets) {
+      opts.push({
+        value: preset.id,
+        label: preset.name,
+        group: 'Built-in Examples',
+      });
+    }
+    if (this.activePresetId() === 'custom') {
+      opts.push({ value: 'custom', label: 'Unsaved Custom' });
+    }
+    return opts;
+  });
   readonly showImportModal = signal<boolean>(false);
 
   private readonly savedState = this.loadSavedState();
@@ -1842,11 +1842,19 @@ export class AmigurumiStudioComponent {
     this.loadPreset(id);
   }
 
-  deleteActiveCustomPattern(): void {
-    const curId = this.activePresetId();
-    if (!this.isSavedCustomActive()) return;
-    this.savedPatterns.update((list) => list.filter((p) => p.id !== curId));
-    this.loadPreset(AMIGURUMI_PRESETS[0].id);
+  renameCustomPattern(ev: { value: string; name: string }): void {
+    const trimmed = ev.name.trim();
+    if (!trimmed) return;
+    this.savedPatterns.update((list) =>
+      list.map((p) => (p.id === ev.value ? { ...p, name: trimmed } : p)),
+    );
+  }
+
+  deleteCustomPattern(id: string): void {
+    this.savedPatterns.update((list) => list.filter((p) => p.id !== id));
+    if (this.activePresetId() === id) {
+      this.loadPreset(AMIGURUMI_PRESETS[0].id);
+    }
   }
 
   onViewportSelection(ev: { selection: AssemblySelection | null; additive: boolean }): void {

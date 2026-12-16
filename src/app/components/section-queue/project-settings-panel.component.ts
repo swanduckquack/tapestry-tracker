@@ -7,11 +7,15 @@ import {
   TrackingMode,
 } from '../../models/tapestry.model';
 import { WakeLockService } from '../../services/wake-lock.service';
+import {
+  SelectDropdownComponent,
+  SelectDropdownOption,
+} from '../shared/select-dropdown.component';
 
 @Component({
   selector: 'app-project-settings-panel',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule],
+  imports: [FormsModule, SelectDropdownComponent],
   template: `
     <div class="controls-card">
       <div class="control-row">
@@ -156,17 +160,14 @@ import { WakeLockService } from '../../services/wake-lock.service';
           </svg>
           Order
         </label>
-        <select
-          id="dirSelect"
+        <app-select-dropdown
           class="select-input"
-          [ngModel]="project().direction"
-          (ngModelChange)="settingsChanged.emit({ direction: $event })"
-        >
-          <option value="bottom-up-serpentine">Bottom-Up · Alternating</option>
-          <option value="bottom-up-ltr">Bottom-Up · L → R</option>
-          <option value="top-down-serpentine">Top-Down · Alternating</option>
-          <option value="top-down-ltr">Top-Down · L → R</option>
-        </select>
+          size="sm"
+          ariaLabel="Stitch reading order"
+          [options]="directionOptions"
+          [value]="project().direction"
+          (valueChange)="settingsChanged.emit({ direction: $any($event) })"
+        />
       </div>
 
       <div class="control-row">
@@ -307,8 +308,7 @@ import { WakeLockService } from '../../services/wake-lock.service';
       color: #100e0d;
     }
 
-    .num-input,
-    .select-input {
+    .num-input {
       background: #141210;
       color: #f2ede7;
       border: 1px solid #2e2925;
@@ -316,9 +316,6 @@ import { WakeLockService } from '../../services/wake-lock.service';
       height: 26px;
       padding: 0 7px;
       font-size: 0.76rem;
-    }
-
-    .num-input {
       width: 48px;
       font-family: ui-monospace, monospace;
     }
@@ -328,6 +325,7 @@ import { WakeLockService } from '../../services/wake-lock.service';
     }
 
     .select-input {
+      width: 185px;
       max-width: 195px;
     }
 
@@ -360,6 +358,12 @@ export class ProjectSettingsPanelComponent {
   }>();
 
   readonly jumpRowInput = signal<number | null>(null);
+  readonly directionOptions: SelectDropdownOption[] = [
+    { value: 'bottom-up-serpentine', label: 'Bottom-Up · Alternating' },
+    { value: 'bottom-up-ltr', label: 'Bottom-Up · L → R' },
+    { value: 'top-down-serpentine', label: 'Top-Down · Alternating' },
+    { value: 'top-down-ltr', label: 'Top-Down · L → R' },
+  ];
 
   selectCraft(craft: CraftMode): void {
     if (craft === 'alpha') {
