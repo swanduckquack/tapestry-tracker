@@ -1,4 +1,5 @@
 :root {
+  color-scheme: dark;
   --bg-app: #141210;
   --bg-surface: #1c1917;
   --bg-elevated: #24201d;
@@ -43,4 +44,32 @@ button,
 input,
 select {
   font-family: inherit;
+}
+
+/* Sleek warm dark scrollbars everywhere across the app */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 999px;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: #574c43;
+}
+
+*::-webkit-scrollbar-corner {
+  background: transparent;
 }
