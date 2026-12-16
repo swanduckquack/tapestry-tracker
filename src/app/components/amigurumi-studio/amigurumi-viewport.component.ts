@@ -297,6 +297,7 @@ export class AmigurumiViewportComponent implements AfterViewInit {
     startTime: number;
     durationMs: number;
   } | null = null;
+  private wheelOrbitVel = { theta: 0, phi: 0 };
 
   // Shared procedural crochet textures (created once, reused across rebuilds)
   private stitchColorTex: THREE.CanvasTexture | null = null;
@@ -611,6 +612,20 @@ export class AmigurumiViewportComponent implements AfterViewInit {
           ease,
         );
         if (t >= 1) this.cameraAnim = null;
+      } else if (
+        this.camera &&
+        this.controls &&
+        (Math.abs(this.wheelOrbitVel.theta) > 1e-5 || Math.abs(this.wheelOrbitVel.phi) > 1e-5)
+      ) {
+        // Smooth damped 2-finger trackpad orbit (no axis lock, works seamlessly with OrbitControls)
+        const offset = this.camera.position.clone().sub(this.controls.target);
+        const sph = new THREE.Spherical().setFromVector3(offset);
+        sph.theta += this.wheelOrbitVel.theta;
+        sph.phi = Math.max(0.06, Math.min(Math.PI - 0.06, sph.phi + this.wheelOrbitVel.phi));
+        offset.setFromSpherical(sph);
+        this.camera.position.copy(this.controls.target).add(offset);
+        this.wheelOrbitVel.theta *= 0.72;
+        this.wheelOrbitVel.phi *= 0.72;
       }
       this.controls?.update();
       this.renderer?.render(scene, camera);
@@ -783,14 +798,9 @@ export class AmigurumiViewportComponent implements AfterViewInit {
         return;
       }
 
-      // 2-finger swipe -> smooth Orbit (Blender trackpad orbit)
-      const offset = this.camera.position.clone().sub(this.controls.target);
-      const sph = new THREE.Spherical().setFromVector3(offset);
-      sph.theta -= ev.deltaX * 0.0048;
-      sph.phi = Math.max(0.06, Math.min(Math.PI - 0.06, sph.phi - ev.deltaY * 0.0048));
-      offset.setFromSpherical(sph);
-      this.camera.position.copy(this.controls.target).add(offset);
-      this.controls.update();
+      // 2-finger swipe -> smooth damped free-axis Orbit (Blender trackpad orbit)
+      this.wheelOrbitVel.theta -= ev.deltaX * 0.0028;
+      this.wheelOrbitVel.phi -= ev.deltaY * 0.0028;
     };
 
     // 2. Blender Shift+MMB / Shift+Alt+LMB (Pan) & Ctrl+MMB / Ctrl+Alt+LMB (Drag-Zoom)
@@ -1141,11 +1151,13 @@ export class AmigurumiViewportComponent implements AfterViewInit {
   private emitTransformForObject(obj: THREE.Object3D): void {
     const round2 = (v: number) => Math.round(v * 100) / 100;
     if (obj.userData['assemblyInstanceId']) {
+      // Subtract pivot offset so saved (x, y, z) stays consistent with base layout coordinates
+      const pOff = (obj.userData['pivotOffset'] as THREE.Vector3 | undefined) ?? new THREE.Vector3();
       this.assemblyTransformChanged.emit({
         instanceId: obj.userData['assemblyInstanceId'] as string,
-        x: round2(obj.position.x),
-        y: round2(obj.position.y),
-        z: round2(obj.position.z),
+        x: round2(obj.position.x - pOff.x),
+        y: round2(obj.position.y - pOff.y),
+        z: round2(obj.position.z - pOff.z),
         rx: round2(obj.rotation.x),
         ry: round2(obj.rotation.y),
         rz: round2(obj.rotation.z),
@@ -1371,18 +1383,31 @@ export class AmigurumiViewportComponent implements AfterViewInit {
         ? (progressByPart[baseGraph.partId] ?? { completedRounds: 0, stitchInRound: 0 })
         : undefined;
 
-      // Keep multi-part assembly 60fps: use UV crochet normal-mapped plush for dense pieces (>700 sts)
-      const useLightSurface = modGraph.nodes.length > 700;
-      const pieceGroup = this.buildPieceObject(
+      // Render real 3D crocheted yarn loops for ALL pieces (up to 4,000 stitches) so large
+      // bodies look just as rich and tactile as smaller plates/limbs — never flat or polygonal!
+      const useLightSurface = modGraph.nodes.length > 4000;
+      const innerGroup = this.buildPieceObject(
         modGraph,
         mode,
         showGhostPreview,
         prog,
         useLightSurface,
       );
+
+      // Always center the object's origin & gizmo pivot on its true 3D geometry center!
+      const localBox = new THREE.Box3().setFromObject(innerGroup);
+      const localCenter = new THREE.Vector3();
+      if (!localBox.isEmpty()) {
+        localBox.getCenter(localCenter);
+        innerGroup.position.sub(localCenter);
+      }
+
+      const pieceGroup = new THREE.Group();
+      pieceGroup.add(innerGroup);
       pieceGroup.userData['assemblyInstanceId'] = tr.instanceId;
       pieceGroup.userData['partId'] = tr.partId;
-      pieceGroup.position.set(tr.x, tr.y, tr.z);
+      pieceGroup.userData['pivotOffset'] = localCenter.clone();
+      pieceGroup.position.set(tr.x + localCenter.x, tr.y + localCenter.y, tr.z + localCenter.z);
       pieceGroup.rotation.set(tr.rx, tr.ry, tr.rz);
 
       this.contentGroup.add(pieceGroup);
@@ -1788,7 +1813,8 @@ export class AmigurumiViewportComponent implements AfterViewInit {
     if (workedNodes.length === 0) return null;
 
     const isFuzzy = graph.yarnStyle === 'fuzzy';
-    const stitchGeom = this.build3DCrochetStitchGeometry(isFuzzy);
+    const compactDetail = workedNodes.length > 800;
+    const stitchGeom = this.build3DCrochetStitchGeometry(isFuzzy, compactDetail);
     const stitchMat = new THREE.MeshPhysicalMaterial({
       roughness: isFuzzy ? 0.94 : 0.82,
       metalness: 0.0,
@@ -1835,8 +1861,10 @@ export class AmigurumiViewportComponent implements AfterViewInit {
    * Builds a single 3D crocheted amigurumi stitch (yarn-under X / intertwined V loops
    * + curved top collar loop) by merging 3 curved TubeGeometry yarn strands.
    */
-  private build3DCrochetStitchGeometry(isFuzzy: boolean): THREE.BufferGeometry {
+  private build3DCrochetStitchGeometry(isFuzzy: boolean, compactDetail = false): THREE.BufferGeometry {
     const r = isFuzzy ? 0.17 : 0.145;
+    const tubularSegs = compactDetail ? 6 : 8;
+    const radialSegs = compactDetail ? 5 : 6;
     // Tuck all strand tips deep inward (z = -0.18) into the inner plush core so no
     // cut macaroni tube ends ever poke out on tight magic rings or curved caps.
     const strands = [
@@ -1869,7 +1897,7 @@ export class AmigurumiViewportComponent implements AfterViewInit {
     let vertexOffset = 0;
 
     for (const curve of strands) {
-      const tube = new THREE.TubeGeometry(curve, 8, r, 6, false);
+      const tube = new THREE.TubeGeometry(curve, tubularSegs, r, radialSegs, false);
       const posAttr = tube.getAttribute('position');
       const normAttr = tube.getAttribute('normal');
       const idxAttr = tube.getIndex();
