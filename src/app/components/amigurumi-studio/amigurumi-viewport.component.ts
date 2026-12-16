@@ -1,0 +1,1868 @@
+import {
+  AfterViewInit,
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  ElementRef,
+  effect,
+  inject,
+  input,
+  output,
+  viewChild,
+} from '@angular/core';
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { RenderMode, StitchGraph, StitchKind, StitchNode } from '../../models/amigurumi.model';
+import { CameraCommandType } from '../../services/voice-control.service';
+
+export interface PartTrackProgress {
+  completedRounds: number; // 0..roundCount (when === roundCount, piece is finished)
+  stitchInRound: number; // 0..stitchesInCurrentRound
+}
+
+@Component({
+  selector: 'app-amigurumi-viewport',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <div class="viewport-wrap">
+      <div #canvasHost class="canvas-host"></div>
+
+      <div class="viewport-controls" role="group" aria-label="3D Camera controls">
+        <div class="vp-group">
+          <button type="button" class="vp-btn" (click)="orbitBy(Math.PI / 4, 0)" title="Rotate left">↺</button>
+          <button type="button" class="vp-btn" (click)="orbitBy(-Math.PI / 4, 0)" title="Rotate right">↻</button>
+          <button type="button" class="vp-btn" (click)="zoomBy(1.35)" title="Zoom out">−</button>
+          <button type="button" class="vp-btn" (click)="zoomBy(0.74)" title="Zoom in">+</button>
+        </div>
+        <div class="vp-group">
+          <button type="button" class="vp-btn accent" (click)="focusActiveRound()" title="Focus on current working round">
+            Focus
+          </button>
+          <button type="button" class="vp-btn" (click)="setViewPreset('top')" title="Top view">
+            Top
+          </button>
+          <button type="button" class="vp-btn" (click)="setViewPreset('front')" title="Front view">
+            Front
+          </button>
+          <button type="button" class="vp-btn" (click)="setViewPreset('side')" title="Side view">
+            Side
+          </button>
+          <button type="button" class="vp-btn" (click)="setViewPreset('bottom')" title="Bottom view">
+            Bottom
+          </button>
+          <button type="button" class="vp-btn" (click)="resetCamera()" title="Fit entire piece">
+            Fit
+          </button>
+        </div>
+      </div>
+
+      <div class="viewport-hint">
+        Drag to orbit · Right-drag to pan · Scroll to zoom · Double-click piece to focus
+      </div>
+    </div>
+  `,
+  styles: `
+    :host {
+      display: block;
+      width: 100%;
+      height: 100%;
+      min-height: 0;
+      min-width: 0;
+    }
+
+    .viewport-wrap {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      border-radius: 12px;
+      overflow: hidden;
+      background: radial-gradient(circle at 50% 32%, #2a2420 0%, #141210 78%);
+      border: 1px solid #2e2925;
+    }
+
+    .canvas-host {
+      width: 100%;
+      height: 100%;
+      cursor: grab;
+    }
+
+    .canvas-host:active {
+      cursor: grabbing;
+    }
+
+    .viewport-controls {
+      position: absolute;
+      bottom: 12px;
+      right: 12px;
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      z-index: 5;
+    }
+
+    .vp-group {
+      display: inline-flex;
+      background: rgba(24, 21, 19, 0.88);
+      backdrop-filter: blur(8px);
+      border: 1px solid #3f3832;
+      border-radius: 8px;
+      padding: 2px;
+      gap: 2px;
+    }
+
+    .vp-btn {
+      background: transparent;
+      border: none;
+      color: #d6cfc7;
+      border-radius: 6px;
+      padding: 5px 8px;
+      font-size: 0.73rem;
+      font-weight: 500;
+      cursor: pointer;
+    }
+
+    .vp-btn:hover {
+      background: #2e2925;
+      color: #f2ede7;
+    }
+
+    .vp-btn.accent {
+      color: #e6b47c;
+    }
+
+    .viewport-hint {
+      position: absolute;
+      bottom: 14px;
+      left: 14px;
+      font-size: 0.72rem;
+      color: rgba(168, 159, 148, 0.75);
+      pointer-events: none;
+      user-select: none;
+    }
+  `,
+})
+export class AmigurumiViewportComponent implements AfterViewInit {
+  readonly Math = Math;
+  readonly graphs = input.required<StitchGraph[]>();
+  readonly renderMode = input<RenderMode>('stitches');
+  readonly showDuplicates = input<boolean>(false);
+  readonly showGhostPreview = input<boolean>(true);
+  readonly trackingMode = input<boolean>(true);
+  readonly progressByPart = input<Record<string, PartTrackProgress>>({});
+  readonly autoFrameKey = input<string>('');
+  readonly cameraCommand = input<{ action: CameraCommandType; seq: number } | null>(null);
+  readonly partClicked = output<string>();
+
+  private readonly canvasHost = viewChild.required<ElementRef<HTMLDivElement>>('canvasHost');
+  private readonly destroyRef = inject(DestroyRef);
+
+  private renderer: THREE.WebGLRenderer | null = null;
+  private scene: THREE.Scene | null = null;
+  private camera: THREE.PerspectiveCamera | null = null;
+  private controls: OrbitControls | null = null;
+  private contentGroup: THREE.Group | null = null;
+  private resizeObserver: ResizeObserver | null = null;
+  private animFrameId = 0;
+  private lastAutoFrameKey = '';
+  private lastCamCmdSeq = 0;
+  private sceneRadius = 10;
+  private sceneCenter = new THREE.Vector3(0, 4, 0);
+  private activeFocusPoint = new THREE.Vector3(0, 4, 0);
+  private activeFocusFacing = new THREE.Vector3(0.45, 0, 0.89);
+  private activeFocusRadius = 3;
+  private cameraAnim: {
+    startPos: THREE.Vector3;
+    endPos: THREE.Vector3;
+    startTarget: THREE.Vector3;
+    endTarget: THREE.Vector3;
+    startTime: number;
+    durationMs: number;
+  } | null = null;
+
+  // Shared procedural crochet textures (created once, reused across rebuilds)
+  private stitchColorTex: THREE.CanvasTexture | null = null;
+  private stitchNormalTex: THREE.CanvasTexture | null = null;
+  private fuzzyNormalTex: THREE.CanvasTexture | null = null;
+  private stitchHeightTex: THREE.CanvasTexture | null = null;
+  private envRT: THREE.WebGLRenderTarget | null = null;
+
+  private pointerDownPos = { x: 0, y: 0 };
+  private raycaster = new THREE.Raycaster();
+  private pointerNdc = new THREE.Vector2();
+
+  constructor() {
+    effect(() => {
+      const graphs = this.graphs();
+      const mode = this.renderMode();
+      const showDupes = this.showDuplicates();
+      const ghost = this.showGhostPreview();
+      const tracking = this.trackingMode();
+      const progress = this.progressByPart();
+      const frameKey = this.autoFrameKey();
+
+      if (!this.scene || !this.contentGroup) return;
+
+      this.rebuildScene(graphs, mode, showDupes, ghost, tracking, progress);
+
+      if (frameKey !== this.lastAutoFrameKey) {
+        this.lastAutoFrameKey = frameKey;
+        this.resetCamera(false);
+      }
+    });
+
+    effect(() => {
+      const cmd = this.cameraCommand();
+      if (!cmd || cmd.seq === this.lastCamCmdSeq) return;
+      this.lastCamCmdSeq = cmd.seq;
+      this.applyCameraCommand(cmd.action);
+    });
+
+    this.destroyRef.onDestroy(() => {
+      cancelAnimationFrame(this.animFrameId);
+      this.resizeObserver?.disconnect();
+      this.controls?.dispose();
+      this.clearContentGroup();
+      this.stitchColorTex?.dispose();
+      this.stitchNormalTex?.dispose();
+      this.fuzzyNormalTex?.dispose();
+      this.stitchHeightTex?.dispose();
+      this.envRT?.dispose();
+      this.renderer?.dispose();
+    });
+  }
+
+  ngAfterViewInit(): void {
+    const host = this.canvasHost().nativeElement;
+    const width = Math.max(1, host.clientWidth);
+    const height = Math.max(1, host.clientHeight);
+
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    } catch {
+      return;
+    }
+
+    const scene = new THREE.Scene();
+    this.scene = scene;
+
+    const camera = new THREE.PerspectiveCamera(40, width / height, 0.1, 600);
+    camera.position.set(16, 14, 24);
+    this.camera = camera;
+
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(width, height);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.0;
+    host.appendChild(renderer.domElement);
+    this.renderer = renderer;
+
+    // Subtle studio environment map for natural 3D light falloff
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const roomEnv = new RoomEnvironment();
+    this.envRT = pmrem.fromScene(roomEnv, 0.04);
+    scene.environment = this.envRT.texture;
+    scene.environmentIntensity = 0.35;
+    roomEnv.dispose();
+    pmrem.dispose();
+
+    // Click-to-select a piece (distinguish click from orbit drag)
+    renderer.domElement.addEventListener('pointerdown', (ev) => {
+      this.pointerDownPos = { x: ev.clientX, y: ev.clientY };
+    });
+    renderer.domElement.addEventListener('pointerup', (ev) => {
+      const dist = Math.hypot(
+        ev.clientX - this.pointerDownPos.x,
+        ev.clientY - this.pointerDownPos.y,
+      );
+      if (dist < 6) {
+        this.handleCanvasClick(ev);
+      }
+    });
+
+    // Double-click any point on the piece to smoothly focus the orbit camera there
+    renderer.domElement.addEventListener('dblclick', (ev) => {
+      this.focusCameraOnClick(ev);
+    });
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.09;
+    controls.rotateSpeed = 0.85;
+    controls.panSpeed = 1.15;
+    controls.zoomSpeed = 1.15;
+    controls.screenSpacePanning = true;
+    controls.maxDistance = 260;
+    controls.minDistance = 2.0;
+    controls.minPolarAngle = 0.05;
+    controls.maxPolarAngle = Math.PI - 0.05;
+    controls.addEventListener('start', () => {
+      this.cameraAnim = null;
+    });
+    this.controls = controls;
+
+    // Side-raking 3-point studio lighting (NOT front camera-flash!) so white yarn
+    // gets real warm highlight-to-shadow 3D modeling across every single stitch
+    const hemi = new THREE.HemisphereLight(0xfff5e8, 0x1a1512, 0.28);
+    scene.add(hemi);
+
+    const keyLight = new THREE.DirectionalLight(0xfff0dc, 1.85);
+    keyLight.position.set(-24, 22, 10);
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.set(1024, 1024);
+    keyLight.shadow.camera.near = 1;
+    keyLight.shadow.camera.far = 120;
+    keyLight.shadow.camera.left = -28;
+    keyLight.shadow.camera.right = 28;
+    keyLight.shadow.camera.top = 48;
+    keyLight.shadow.camera.bottom = -12;
+    keyLight.shadow.bias = -0.0005;
+    keyLight.shadow.radius = 3.5;
+    scene.add(keyLight);
+
+    const fillLight = new THREE.DirectionalLight(0x7c98c2, 0.34);
+    fillLight.position.set(22, 8, 12);
+    scene.add(fillLight);
+
+    const rimLight = new THREE.DirectionalLight(0xf2bc85, 0.95);
+    rimLight.position.set(12, 18, -24);
+    scene.add(rimLight);
+
+    // Shadow-catching studio tabletop + subtle non-intrusive grid below the bottom cap
+    const floorGeom = new THREE.PlaneGeometry(140, 140);
+    const floorMat = new THREE.ShadowMaterial({ opacity: 0.42 });
+    const floor = new THREE.Mesh(floorGeom, floorMat);
+    floor.rotation.x = -Math.PI * 0.5;
+    floor.position.y = -0.24;
+    floor.receiveShadow = true;
+    scene.add(floor);
+
+    const grid = new THREE.GridHelper(80, 40, 0x3b342e, 0x221e1b);
+    grid.position.y = -0.25;
+    const gridMat = grid.material as THREE.Material;
+    gridMat.transparent = true;
+    gridMat.opacity = 0.35;
+    gridMat.depthWrite = false;
+    scene.add(grid);
+
+    const contentGroup = new THREE.Group();
+    scene.add(contentGroup);
+    this.contentGroup = contentGroup;
+
+    // Build procedural crochet textures (albedo + height displacement + tangent-space normal maps)
+    const textures = this.createCrochetTextures();
+    this.stitchColorTex = textures.colorTex;
+    this.stitchNormalTex = textures.normalTex;
+    this.fuzzyNormalTex = textures.fuzzyNormalTex;
+    this.stitchHeightTex = textures.heightTex;
+
+    this.resizeObserver = new ResizeObserver(() => {
+      if (!this.renderer || !this.camera) return;
+      const w = Math.max(1, host.clientWidth);
+      const h = Math.max(1, host.clientHeight);
+      this.camera.aspect = w / h;
+      this.camera.updateProjectionMatrix();
+      this.renderer.setSize(w, h);
+    });
+    this.resizeObserver.observe(host);
+
+    this.rebuildScene(
+      this.graphs(),
+      this.renderMode(),
+      this.showDuplicates(),
+      this.showGhostPreview(),
+      this.trackingMode(),
+      this.progressByPart(),
+    );
+    this.lastAutoFrameKey = this.autoFrameKey();
+    this.resetCamera();
+
+    const animate = () => {
+      this.animFrameId = requestAnimationFrame(animate);
+      if (this.cameraAnim && this.camera && this.controls) {
+        const elapsed = performance.now() - this.cameraAnim.startTime;
+        const t = Math.min(1, elapsed / this.cameraAnim.durationMs);
+        const ease = 1 - Math.pow(1 - t, 3);
+        this.camera.position.lerpVectors(this.cameraAnim.startPos, this.cameraAnim.endPos, ease);
+        this.controls.target.lerpVectors(
+          this.cameraAnim.startTarget,
+          this.cameraAnim.endTarget,
+          ease,
+        );
+        if (t >= 1) this.cameraAnim = null;
+      }
+      this.controls?.update();
+      this.renderer?.render(scene, camera);
+    };
+    animate();
+  }
+
+  applyCameraCommand(action: CameraCommandType): void {
+    switch (action) {
+      case 'zoom_in':
+        this.zoomBy(0.62);
+        break;
+      case 'zoom_out':
+        this.zoomBy(1.6);
+        break;
+      case 'rotate_left':
+        this.orbitBy(Math.PI / 4, 0);
+        break;
+      case 'rotate_right':
+        this.orbitBy(-Math.PI / 4, 0);
+        break;
+      case 'tilt_up':
+        this.orbitBy(0, -Math.PI / 7);
+        break;
+      case 'tilt_down':
+        this.orbitBy(0, Math.PI / 7);
+        break;
+      case 'flip':
+        this.orbitBy(Math.PI, 0);
+        break;
+      case 'focus':
+        this.focusActiveRound();
+        break;
+      case 'top':
+      case 'front':
+      case 'side':
+      case 'bottom':
+        this.setViewPreset(action);
+        break;
+      case 'reset':
+        this.resetCamera(true);
+        break;
+    }
+  }
+
+  orbitBy(deltaAzimuthRad: number, deltaPolarRad: number): void {
+    if (!this.camera || !this.controls) return;
+    const baseTarget = this.cameraAnim ? this.cameraAnim.endTarget.clone() : this.controls.target.clone();
+    const basePos = this.cameraAnim ? this.cameraAnim.endPos.clone() : this.camera.position.clone();
+    const offset = basePos.sub(baseTarget);
+    const sph = new THREE.Spherical().setFromVector3(offset);
+    sph.theta += deltaAzimuthRad;
+    sph.phi = Math.max(0.08, Math.min(Math.PI - 0.08, sph.phi + deltaPolarRad));
+    offset.setFromSpherical(sph);
+    const endPos = baseTarget.clone().add(offset);
+    this.animateCameraTo(endPos, baseTarget, 240);
+  }
+
+  zoomBy(factor: number): void {
+    if (!this.camera || !this.controls) return;
+    const baseTarget = this.cameraAnim ? this.cameraAnim.endTarget.clone() : this.controls.target.clone();
+    const basePos = this.cameraAnim ? this.cameraAnim.endPos.clone() : this.camera.position.clone();
+    const offset = basePos.sub(baseTarget);
+    const curDist = offset.length() || 10;
+    const nextDist = Math.max(2.2, Math.min(240, curDist * factor));
+    offset.normalize().multiplyScalar(nextDist);
+    const endPos = baseTarget.clone().add(offset);
+    this.animateCameraTo(endPos, baseTarget, 220);
+  }
+
+  focusActiveRound(): void {
+    if (!this.camera || !this.controls) return;
+    // Frame the current working row slightly below viewport center by aiming
+    // the camera target slightly above the active rim, from a clean ~32° top-down angle
+    // facing right toward the active stitch!
+    const dist = Math.max(6.2, this.activeFocusRadius * 3.8);
+    const target = this.activeFocusPoint.clone();
+    target.y += Math.max(0.55, this.activeFocusRadius * 0.35);
+
+    const horizDir = this.activeFocusFacing.clone();
+    horizDir.y = 0;
+    if (horizDir.lengthSq() < 1e-4) {
+      horizDir.set(0.45, 0, 0.89);
+    }
+    horizDir.normalize();
+
+    const elevRad = (32 * Math.PI) / 180;
+    const horizDist = dist * Math.cos(elevRad);
+    const vertDist = dist * Math.sin(elevRad);
+
+    const endPos = new THREE.Vector3(
+      target.x + horizDir.x * horizDist,
+      target.y + vertDist,
+      target.z + horizDir.z * horizDist,
+    );
+    this.animateCameraTo(endPos, target, 280);
+  }
+
+  setViewPreset(preset: 'top' | 'front' | 'side' | 'bottom'): void {
+    if (!this.camera || !this.controls) return;
+    const target = this.sceneCenter.clone();
+    const dist = Math.max(7, this.sceneRadius * 2.35);
+    const endPos = target.clone();
+    if (preset === 'top') {
+      endPos.add(new THREE.Vector3(0, dist, 0.08));
+    } else if (preset === 'bottom') {
+      endPos.add(new THREE.Vector3(0, -dist * 0.9, 0.25));
+    } else if (preset === 'side') {
+      endPos.add(new THREE.Vector3(dist, dist * 0.12, 0));
+    } else {
+      endPos.add(new THREE.Vector3(0, dist * 0.12, dist));
+    }
+    this.animateCameraTo(endPos, target, 280);
+  }
+
+  resetCamera(smooth = true): void {
+    if (!this.camera || !this.controls) return;
+    const dist = Math.max(7, this.sceneRadius * 2.35);
+    const target = this.sceneCenter.clone();
+    const endPos = new THREE.Vector3(
+      target.x + dist * 0.52,
+      target.y + dist * 0.36,
+      target.z + dist * 0.82,
+    );
+    if (smooth) {
+      this.animateCameraTo(endPos, target, 280);
+    } else {
+      this.cameraAnim = null;
+      this.controls.target.copy(target);
+      this.camera.position.copy(endPos);
+      this.camera.lookAt(target);
+      this.controls.update();
+    }
+  }
+
+  private animateCameraTo(endPos: THREE.Vector3, endTarget: THREE.Vector3, durationMs: number): void {
+    if (!this.camera || !this.controls) return;
+    this.cameraAnim = {
+      startPos: this.camera.position.clone(),
+      endPos,
+      startTarget: this.controls.target.clone(),
+      endTarget,
+      startTime: performance.now(),
+      durationMs,
+    };
+  }
+
+  private focusCameraOnClick(ev: MouseEvent): void {
+    if (!this.renderer || !this.camera || !this.controls || !this.contentGroup) return;
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    this.pointerNdc.x = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
+    this.pointerNdc.y = -((ev.clientY - rect.top) / rect.height) * 2 + 1;
+    this.raycaster.setFromCamera(this.pointerNdc, this.camera);
+    const hits = this.raycaster.intersectObjects(this.contentGroup.children, true);
+    if (hits.length > 0) {
+      const hitPt = hits[0].point;
+      const offset = this.camera.position.clone().sub(this.controls.target);
+      this.controls.target.copy(hitPt);
+      this.camera.position.copy(hitPt).add(offset);
+      this.controls.update();
+    }
+  }
+
+  private handleCanvasClick(ev: PointerEvent): void {
+    if (!this.renderer || !this.camera || !this.contentGroup) return;
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    this.pointerNdc.x = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
+    this.pointerNdc.y = -((ev.clientY - rect.top) / rect.height) * 2 + 1;
+    this.raycaster.setFromCamera(this.pointerNdc, this.camera);
+    const hits = this.raycaster.intersectObjects(this.contentGroup.children, true);
+    for (const hit of hits) {
+      let obj: THREE.Object3D | null = hit.object;
+      while (obj) {
+        if (obj.userData?.['partId']) {
+          this.partClicked.emit(obj.userData['partId'] as string);
+          return;
+        }
+        obj = obj.parent;
+      }
+    }
+  }
+
+  private clearContentGroup(): void {
+    if (!this.contentGroup) return;
+    while (this.contentGroup.children.length > 0) {
+      const child = this.contentGroup.children[0];
+      this.contentGroup.remove(child);
+      child.traverse((obj) => {
+        if ((obj as THREE.Mesh).geometry) {
+          (obj as THREE.Mesh).geometry.dispose();
+        }
+        const mat = (obj as THREE.Mesh).material;
+        if (Array.isArray(mat)) {
+          mat.forEach((m) => m.dispose());
+        } else if (mat) {
+          mat.dispose();
+        }
+      });
+    }
+  }
+
+  private rebuildScene(
+    graphs: StitchGraph[],
+    mode: RenderMode,
+    showDuplicates: boolean,
+    showGhostPreview: boolean,
+    trackingMode: boolean,
+    progressByPart: Record<string, PartTrackProgress>,
+  ): void {
+    if (!this.contentGroup) return;
+    this.clearContentGroup();
+
+    const items: { graph: StitchGraph; copyIndex: number }[] = [];
+    for (const g of graphs) {
+      const copies = showDuplicates ? g.quantity : 1;
+      for (let c = 0; c < copies; c++) {
+        items.push({ graph: g, copyIndex: c });
+      }
+    }
+    if (items.length === 0) return;
+
+    // Smart tabletop layout: single piece centered at origin;
+    // multiple pieces arranged in a balanced 1- or 2-row showcase
+    const cols = items.length <= 3 ? items.length : Math.ceil(items.length / 2);
+    const spacingX = 3.6;
+    const spacingZ = 4.2;
+
+    const rows: { graph: StitchGraph; copyIndex: number }[][] = [];
+    for (let i = 0; i < items.length; i += cols) {
+      rows.push(items.slice(i, i + cols));
+    }
+
+    const overallBox = new THREE.Box3();
+    let cursorZ = -((rows.length - 1) * spacingZ) * 0.5;
+
+    for (const rowItems of rows) {
+      const widths = rowItems.map((it) => Math.max(2.6, it.graph.bounds.width));
+      const rowWidth =
+        widths.reduce((a, b) => a + b, 0) + spacingX * Math.max(0, rowItems.length - 1);
+      let cursorX = -rowWidth * 0.5;
+      let maxDepth = 0;
+
+      for (let idx = 0; idx < rowItems.length; idx++) {
+        const { graph } = rowItems[idx];
+        const offsetX = rowItems.length === 1 ? 0 : cursorX + widths[idx] * 0.5;
+        cursorX += widths[idx] + spacingX;
+        maxDepth = Math.max(maxDepth, graph.bounds.depth);
+
+        const prog = trackingMode
+          ? (progressByPart[graph.partId] ?? { completedRounds: 0, stitchInRound: 0 })
+          : undefined;
+        const pieceGroup = this.buildPieceObject(graph, mode, showGhostPreview, prog);
+        pieceGroup.userData['partId'] = graph.partId;
+        pieceGroup.position.set(offsetX, 0, cursorZ);
+        this.contentGroup.add(pieceGroup);
+        overallBox.expandByObject(pieceGroup);
+
+        // Track the active working round's 3D center & active stitch facing direction for "Focus"
+        if (idx === 0 || items.length === 1) {
+          const focusRoundIdx = prog
+            ? Math.min(graph.roundCount - 1, prog.completedRounds)
+            : Math.floor(graph.roundCount * 0.5);
+          const focusNodes = graph.nodes.filter((n) => n.roundIndex === focusRoundIdx);
+          if (focusNodes.length > 0) {
+            let fx = 0;
+            let fy = 0;
+            let fz = 0;
+            for (const fn of focusNodes) {
+              fx += fn.x;
+              fy += fn.y;
+              fz += fn.z;
+            }
+            const cxLocal = fx / focusNodes.length;
+            const czLocal = fz / focusNodes.length;
+            this.activeFocusPoint.set(cxLocal + offsetX, fy / focusNodes.length, czLocal + cursorZ);
+            this.activeFocusRadius = Math.max(2.0, graph.bounds.width * 0.65);
+
+            // Compute facing vector pointing toward the active stitch so Focus faces your working edge
+            const sortedFocus =
+              graph.mode === 'round' && focusNodes.length >= 2
+                ? [...focusNodes].sort((a, b) => {
+                    const angA = (Math.atan2(a.z - czLocal, a.x - cxLocal) + Math.PI * 2) % (Math.PI * 2);
+                    const angB = (Math.atan2(b.z - czLocal, b.x - cxLocal) + Math.PI * 2) % (Math.PI * 2);
+                    return angA - angB;
+                  })
+                : focusNodes;
+            const stIdx = Math.min(sortedFocus.length - 1, Math.max(0, prog?.stitchInRound ?? 0));
+            const stNode = sortedFocus[stIdx];
+            const dirX = stNode.x - cxLocal;
+            const dirZ = stNode.z - czLocal;
+            if (Math.hypot(dirX, dirZ) > 0.05) {
+              this.activeFocusFacing.set(dirX, 0, dirZ).normalize();
+            } else {
+              this.activeFocusFacing.set(0.45, 0, 0.89);
+            }
+          }
+        }
+      }
+
+      cursorZ += Math.max(spacingZ, maxDepth + 2.4);
+    }
+
+    if (!overallBox.isEmpty()) {
+      const sphere = new THREE.Sphere();
+      overallBox.getBoundingSphere(sphere);
+      this.sceneCenter.copy(sphere.center);
+      this.sceneRadius = Math.max(2.8, sphere.radius);
+    }
+  }
+
+  private buildPieceObject(
+    graph: StitchGraph,
+    mode: RenderMode,
+    showGhostPreview: boolean,
+    progress?: PartTrackProgress,
+  ): THREE.Group {
+    const group = new THREE.Group();
+    if (graph.nodes.length === 0) return group;
+
+    const completedRounds = progress ? Math.min(graph.roundCount, progress.completedRounds) : graph.roundCount;
+    const isTrackingInProgress = progress !== undefined && completedRounds < graph.roundCount;
+    const activeRoundIdx = completedRounds; // 0-indexed round currently being crocheted
+
+    if (mode === 'graph') {
+      group.add(this.createGraphOverlay(graph, isTrackingInProgress ? activeRoundIdx : graph.roundCount));
+      return group;
+    }
+
+    const useYarnTexture = mode === 'stitches';
+
+    if (!isTrackingInProgress) {
+      // Full finished piece
+      if (useYarnTexture) {
+        const core = this.createUvCrochetMesh(graph, 0, graph.roundCount - 1, false, false, true);
+        if (core) group.add(core);
+        const loops = this.createInstanced3DStitches(graph, graph.roundCount, 0);
+        if (loops) group.add(loops);
+      } else {
+        const mesh = this.createUvCrochetMesh(graph, 0, graph.roundCount - 1, false, false, false);
+        if (mesh) group.add(mesh);
+      }
+      return group;
+    }
+
+    // 1. Completed rounds (inner plush core + real 3D crocheted yarn loops)
+    const stitchInRound = progress?.stitchInRound ?? 0;
+    if (completedRounds > 0) {
+      const doneMesh = this.createUvCrochetMesh(
+        graph,
+        0,
+        Math.min(graph.roundCount - 1, completedRounds - 1),
+        false,
+        false,
+        useYarnTexture,
+      );
+      if (doneMesh) group.add(doneMesh);
+    }
+
+    // 2. Partial active round: each completed stitch rises one stitch higher
+    if (stitchInRound > 0 && activeRoundIdx > 0 && activeRoundIdx < graph.roundCount) {
+      const partialMesh = this.createPartialActiveRoundMesh(
+        graph,
+        activeRoundIdx - 1,
+        activeRoundIdx,
+        stitchInRound,
+        false,
+        useYarnTexture,
+      );
+      if (partialMesh) group.add(partialMesh);
+    }
+
+    // 3. Real 3D instanced crocheted yarn-loop stitches for all worked stitches
+    //    (completed rounds + exact stitchInRound worked on the active round!)
+    if (useYarnTexture) {
+      const loops = this.createInstanced3DStitches(graph, completedRounds, stitchInRound);
+      if (loops) group.add(loops);
+    }
+
+    // 4. Delicate stitch-marker ring at the working edge
+    const activeBand = this.createActiveRoundHighlight(
+      graph,
+      activeRoundIdx,
+      stitchInRound,
+    );
+    if (activeBand) group.add(activeBand);
+
+    // 5. Upcoming rounds ghost silhouette so user sees final shape
+    if (showGhostPreview && activeRoundIdx < graph.roundCount) {
+      const ghostStart = Math.max(0, activeRoundIdx - 1);
+      const ghostMesh = this.createUvCrochetMesh(
+        graph,
+        ghostStart,
+        graph.roundCount - 1,
+        false,
+        true,
+        false,
+      );
+      if (ghostMesh) {
+        group.add(ghostMesh);
+      } else if (graph.roundCount === 1 && graph.nodes.length >= 2) {
+        // 1-row spiked pieces (like 3-toed Claws): show subtle ghost contour of the full piece
+        const pts = graph.nodes.map((n) => new THREE.Vector3(n.x, n.y, n.z));
+        const gGeom = new THREE.BufferGeometry().setFromPoints(pts);
+        const gMat = new THREE.LineBasicMaterial({
+          color: 0xa89f94,
+          transparent: true,
+          opacity: 0.45,
+        });
+        group.add(new THREE.Line(gGeom, gMat));
+      }
+    }
+
+    return group;
+  }
+
+  /**
+   * Builds a smooth, subdivided, seam-free mesh for rounds [minRound..maxRound].
+   * When isInnerCore is true, insets slightly and darkens subtly to act as the
+   * solid plush backing behind real 3D instanced crochet yarn loops.
+   */
+  private createUvCrochetMesh(
+    graph: StitchGraph,
+    minRound: number,
+    maxRound: number,
+    useYarnTexture: boolean,
+    isGhost: boolean,
+    isInnerCore = false,
+  ): THREE.Mesh | null {
+    const geom =
+      graph.mode === 'round'
+        ? this.buildSmoothRoundGeometry(graph, minRound, maxRound, isInnerCore ? -0.14 : 0)
+        : this.buildFlatRowGeometry(graph, minRound, maxRound);
+
+    if (!geom) return null;
+
+    if (isGhost) {
+      const ghostMat = new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        transparent: true,
+        opacity: 0.14,
+        roughness: 0.9,
+        depthWrite: false,
+        side: THREE.FrontSide,
+      });
+      return new THREE.Mesh(geom, ghostMat);
+    }
+
+    const mat = isInnerCore
+      ? new THREE.MeshStandardMaterial({
+          vertexColors: true,
+          color: new THREE.Color(0xdad2c9),
+          roughness: 0.96,
+          metalness: 0.0,
+          side: THREE.DoubleSide,
+        })
+      : this.createYarnMaterial(graph.yarnStyle === 'fuzzy', useYarnTexture);
+
+    const mesh = new THREE.Mesh(geom, mat);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    return mesh;
+  }
+
+  private createYarnMaterial(isFuzzy: boolean, useYarnTexture: boolean): THREE.MeshPhysicalMaterial {
+    return new THREE.MeshPhysicalMaterial({
+      vertexColors: true,
+      map: useYarnTexture ? this.stitchColorTex : null,
+      normalMap: useYarnTexture ? (isFuzzy ? this.fuzzyNormalTex : this.stitchNormalTex) : null,
+      normalScale: new THREE.Vector2(isFuzzy ? 1.55 : 1.9, isFuzzy ? 1.55 : 1.9),
+      displacementMap: useYarnTexture ? this.stitchHeightTex : null,
+      displacementScale: useYarnTexture ? (isFuzzy ? 0.14 : 0.11) : 0,
+      displacementBias: useYarnTexture ? -0.05 : 0,
+      roughness: isFuzzy ? 0.96 : 0.86,
+      metalness: 0.0,
+      sheen: isFuzzy ? 0.88 : 0.42,
+      sheenRoughness: isFuzzy ? 0.64 : 0.76,
+      sheenColor: new THREE.Color(isFuzzy ? 0xfff6eb : 0xf2e8dc),
+      side: THREE.DoubleSide,
+    });
+  }
+
+  /**
+   * Renders real 3D crocheted yarn-loop stitches (3 curved intertwined yarn cords
+   * per stitch — NOT spheres and NOT flat wallpaper) instanced across all worked
+   * stitches, oriented along the surface tangent frame so every +1 Stitch visibly
+   * adds a real 3D stitch onto the rim.
+   */
+  private createInstanced3DStitches(
+    graph: StitchGraph,
+    completedRounds: number,
+    stitchInRound: number,
+  ): THREE.InstancedMesh | null {
+    const roundsMap = this.groupNodesByRound(graph.nodes);
+    const workedNodes: {
+      node: StitchNode;
+      tangent: THREE.Vector3;
+      up: THREE.Vector3;
+      normal: THREE.Vector3;
+      widthScale: number;
+      heightScale: number;
+    }[] = [];
+
+    const sortRound = (nodes: StitchNode[]) => {
+      if (graph.mode !== 'round' || nodes.length < 2) return nodes;
+      let cx = 0;
+      let cz = 0;
+      for (const n of nodes) {
+        cx += n.x;
+        cz += n.z;
+      }
+      cx /= nodes.length;
+      cz /= nodes.length;
+      return [...nodes].sort((a, b) => {
+        const angA = (Math.atan2(a.z - cz, a.x - cx) + Math.PI * 2) % (Math.PI * 2);
+        const angB = (Math.atan2(b.z - cz, b.x - cx) + Math.PI * 2) % (Math.PI * 2);
+        return angA - angB;
+      });
+    };
+
+    const sortedRounds = new Map<number, StitchNode[]>();
+    const roundInfo = new Map<number, { cx: number; cy: number; cz: number; radius: number }>();
+    for (const [rIdx, list] of roundsMap.entries()) {
+      const sorted = sortRound(list);
+      sortedRounds.set(rIdx, sorted);
+      let cx = 0;
+      let cy = 0;
+      let cz = 0;
+      for (const n of sorted) {
+        cx += n.x;
+        cy += n.y;
+        cz += n.z;
+      }
+      cx /= sorted.length;
+      cy /= sorted.length;
+      cz /= sorted.length;
+      const radius =
+        sorted.reduce((s, n) => s + Math.hypot(n.x - cx, n.z - cz), 0) / sorted.length;
+      roundInfo.set(rIdx, { cx, cy, cz, radius });
+    }
+
+    for (let rIdx = 0; rIdx < graph.roundCount; rIdx++) {
+      if (rIdx > completedRounds) break;
+      const list = sortedRounds.get(rIdx);
+      if (!list || list.length === 0) continue;
+
+      const limit = rIdx < completedRounds ? list.length : Math.min(list.length, stitchInRound);
+      if (limit <= 0) continue;
+
+      const curInfo = roundInfo.get(rIdx)!;
+      const prevInfo = roundInfo.get(rIdx - 1);
+      const nextInfo = roundInfo.get(rIdx + 1);
+
+      // Smooth meridian profile slope (dr, dy) independent of discrete stitch count changes!
+      let dr = 0;
+      let dy = 0.92;
+      if (prevInfo && nextInfo) {
+        dr = (nextInfo.radius - prevInfo.radius) * 0.5;
+        dy = (nextInfo.cy - prevInfo.cy) * 0.5;
+      } else if (nextInfo) {
+        dr = nextInfo.radius - curInfo.radius;
+        dy = nextInfo.cy - curInfo.cy;
+      } else if (prevInfo) {
+        dr = curInfo.radius - prevInfo.radius;
+        dy = curInfo.cy - prevInfo.cy;
+      }
+      const rowHeight = Math.max(0.55, Math.hypot(dr, dy));
+
+      for (let i = 0; i < limit; i++) {
+        const n = list[i];
+
+        let orthoTangent: THREE.Vector3;
+        let orthoUp: THREE.Vector3;
+        let normal: THREE.Vector3;
+        let stepDist: number;
+
+        if (graph.mode === 'round') {
+          const rx = n.x - curInfo.cx;
+          const rz = n.z - curInfo.cz;
+          const rLen = Math.hypot(rx, rz) || 1;
+          const radX = rx / rLen;
+          const radZ = rz / rLen;
+
+          // Tangent along circle (counter-clockwise in XZ plane)
+          orthoTangent = new THREE.Vector3(-radZ, 0, radX).normalize();
+          // Meridian up vector smoothly following the profile slope (never twisted by inc/dec!)
+          orthoUp = new THREE.Vector3(radX * dr, dy, radZ * dr).normalize();
+          // Outward surface normal perpendicular to both tangent and meridian
+          normal = new THREE.Vector3().crossVectors(orthoTangent, orthoUp).normalize();
+          // Ensure normal points outward from ring center
+          if (normal.x * radX + normal.z * radZ < 0) {
+            normal.negate();
+            orthoTangent.negate();
+          }
+
+          stepDist = (2 * Math.PI * Math.max(0.3, curInfo.radius)) / Math.max(1, list.length);
+        } else {
+          const prevN = list[Math.max(0, i - 1)];
+          const nextN = list[Math.min(list.length - 1, i + 1)];
+          orthoTangent = new THREE.Vector3(
+            nextN.x - prevN.x,
+            nextN.y - prevN.y,
+            nextN.z - prevN.z,
+          );
+          if (orthoTangent.lengthSq() < 1e-6) orthoTangent.set(1, 0, 0);
+          orthoTangent.normalize();
+          normal = new THREE.Vector3(n.nx, n.ny, n.nz);
+          if (normal.lengthSq() < 1e-4) normal.set(0, 0, 1);
+          normal.normalize();
+          orthoUp = new THREE.Vector3().crossVectors(normal, orthoTangent).normalize();
+          stepDist =
+            list.length > 1
+              ? Math.hypot(nextN.x - n.x, nextN.y - n.y, nextN.z - n.z)
+              : 1.0;
+        }
+
+        const isTightCap = list.length <= 6 || rIdx === 0 || rIdx === graph.roundCount - 1;
+        const wFactor = isTightCap ? 0.94 : 1.08;
+        const hFactor = isTightCap ? 0.94 : 1.08;
+
+        workedNodes.push({
+          node: n,
+          tangent: orthoTangent,
+          up: orthoUp,
+          normal,
+          widthScale: Math.max(0.55, Math.min(1.35, stepDist * wFactor)),
+          heightScale: Math.max(0.55, Math.min(1.35, rowHeight * hFactor)),
+        });
+      }
+    }
+
+    if (workedNodes.length === 0) return null;
+
+    const isFuzzy = graph.yarnStyle === 'fuzzy';
+    const stitchGeom = this.build3DCrochetStitchGeometry(isFuzzy);
+    const stitchMat = new THREE.MeshPhysicalMaterial({
+      roughness: isFuzzy ? 0.94 : 0.82,
+      metalness: 0.0,
+      sheen: isFuzzy ? 0.9 : 0.4,
+      sheenRoughness: isFuzzy ? 0.65 : 0.78,
+      sheenColor: new THREE.Color(isFuzzy ? 0xfff5e8 : 0xf0e6da),
+    });
+
+    const inst = new THREE.InstancedMesh(stitchGeom, stitchMat, workedNodes.length);
+    inst.castShadow = true;
+    inst.receiveShadow = true;
+
+    const basis = new THREE.Matrix4();
+    const scaleMat = new THREE.Matrix4();
+    const fullMat = new THREE.Matrix4();
+    const color = new THREE.Color();
+
+    for (let i = 0; i < workedNodes.length; i++) {
+      const item = workedNodes[i];
+      const n = item.node;
+      basis.makeBasis(item.tangent, item.up, item.normal);
+      basis.setPosition(
+        n.x - item.normal.x * 0.05,
+        n.y - item.normal.y * 0.05,
+        n.z - item.normal.z * 0.05,
+      );
+      const zScale = n.roundIndex === 0 ? 0.72 : isFuzzy ? 1.05 : 0.92;
+      scaleMat.makeScale(item.widthScale, item.heightScale, zScale);
+      fullMat.multiplyMatrices(basis, scaleMat);
+      inst.setMatrixAt(i, fullMat);
+
+      // Subtle warm organic yarn-ply tonal variation per stitch
+      const tone = 0.95 + ((n.id * 31) % 9) * 0.011;
+      color.set(n.color).multiplyScalar(tone);
+      inst.setColorAt(i, color);
+    }
+
+    inst.instanceMatrix.needsUpdate = true;
+    if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+    return inst;
+  }
+
+  /**
+   * Builds a single 3D crocheted amigurumi stitch (yarn-under X / intertwined V loops
+   * + curved top collar loop) by merging 3 curved TubeGeometry yarn strands.
+   */
+  private build3DCrochetStitchGeometry(isFuzzy: boolean): THREE.BufferGeometry {
+    const r = isFuzzy ? 0.17 : 0.145;
+    // Tuck all strand tips deep inward (z = -0.18) into the inner plush core so no
+    // cut macaroni tube ends ever poke out on tight magic rings or curved caps.
+    const strands = [
+      // Left curved leg of crochet stitch
+      new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-0.32, -0.44, -0.18),
+        new THREE.Vector3(-0.20, -0.12, 0.08),
+        new THREE.Vector3(0.05, 0.22, 0.05),
+        new THREE.Vector3(0.22, 0.42, -0.18),
+      ]),
+      // Right crossing leg (snugly weaves over left leg like real amigurumi sc)
+      new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0.32, -0.44, -0.18),
+        new THREE.Vector3(0.18, -0.10, 0.12),
+        new THREE.Vector3(-0.07, 0.22, 0.09),
+        new THREE.Vector3(-0.22, 0.42, -0.18),
+      ]),
+      // Top arched chain/collar bar hugging the top of the stitch
+      new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-0.44, 0.34, -0.18),
+        new THREE.Vector3(-0.15, 0.46, 0.11),
+        new THREE.Vector3(0.15, 0.46, 0.11),
+        new THREE.Vector3(0.44, 0.34, -0.18),
+      ]),
+    ];
+
+    const positions: number[] = [];
+    const normals: number[] = [];
+    const indices: number[] = [];
+    let vertexOffset = 0;
+
+    for (const curve of strands) {
+      const tube = new THREE.TubeGeometry(curve, 8, r, 6, false);
+      const posAttr = tube.getAttribute('position');
+      const normAttr = tube.getAttribute('normal');
+      const idxAttr = tube.getIndex();
+
+      for (let i = 0; i < posAttr.count; i++) {
+        positions.push(posAttr.getX(i), posAttr.getY(i), posAttr.getZ(i));
+        normals.push(normAttr.getX(i), normAttr.getY(i), normAttr.getZ(i));
+      }
+      if (idxAttr) {
+        for (let i = 0; i < idxAttr.count; i++) {
+          indices.push(idxAttr.getX(i) + vertexOffset);
+        }
+      }
+      vertexOffset += posAttr.count;
+      tube.dispose();
+    }
+
+    const merged = new THREE.BufferGeometry();
+    merged.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    merged.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+    merged.setIndex(indices);
+    return merged;
+  }
+
+  /**
+   * Builds the partial arc of the active round from stitch 0 up to stitchInRound,
+   * so every +1 Stitch visibly raises a new stitch ledge around the rim!
+   */
+  private createPartialActiveRoundMesh(
+    graph: StitchGraph,
+    prevRoundIdx: number,
+    activeRoundIdx: number,
+    stitchInRound: number,
+    useYarnTexture: boolean,
+    isInnerCore = false,
+  ): THREE.Mesh | null {
+    if (graph.mode !== 'round') return null;
+
+    const roundsMap = this.groupNodesByRound(graph.nodes);
+    const prevNodes = roundsMap.get(prevRoundIdx);
+    const curNodes = roundsMap.get(activeRoundIdx);
+    if (!prevNodes || !curNodes || prevNodes.length < 2 || curNodes.length < 2) return null;
+
+    const totalStitches = curNodes.length;
+    const fraction = Math.max(0, Math.min(1, stitchInRound / totalStitches));
+    if (fraction <= 0) return null;
+
+    const segs = 64;
+    const activeSegs = Math.max(1, Math.round(segs * fraction));
+    const vSteps = 2; // vertical subdivision for displacement relief
+
+    const sortRing = (nodes: StitchNode[]) => {
+      let cx = 0;
+      let cz = 0;
+      for (const n of nodes) {
+        cx += n.x;
+        cz += n.z;
+      }
+      cx /= nodes.length;
+      cz /= nodes.length;
+      return [...nodes].sort((a, b) => {
+        const angA = (Math.atan2(a.z - cz, a.x - cx) + Math.PI * 2) % (Math.PI * 2);
+        const angB = (Math.atan2(b.z - cz, b.x - cx) + Math.PI * 2) % (Math.PI * 2);
+        return angA - angB;
+      });
+    };
+
+    const sortedPrev = sortRing(prevNodes);
+    const sortedCur = sortRing(curNodes);
+    const curveA = new THREE.CatmullRomCurve3(
+      sortedPrev.map((n) => new THREE.Vector3(n.x, n.y, n.z)),
+      true,
+      'centripetal',
+      0.5,
+    );
+    const curveB = new THREE.CatmullRomCurve3(
+      sortedCur.map((n) => new THREE.Vector3(n.x, n.y, n.z)),
+      true,
+      'centripetal',
+      0.5,
+    );
+
+    const cols = activeSegs + 1;
+    const positions: number[] = [];
+    const uvs: number[] = [];
+    const colors: number[] = [];
+    const indices: number[] = [];
+
+    for (let vi = 0; vi <= vSteps; vi++) {
+      const vf = vi / vSteps;
+      for (let s = 0; s <= activeSegs; s++) {
+        const t = (s % segs) / segs;
+        const pA = curveA.getPointAt(t);
+        const pB = curveB.getPointAt(t);
+        const p = pA.clone().lerp(pB, vf);
+        const cA = new THREE.Color(sortedPrev[Math.floor(t * sortedPrev.length) % sortedPrev.length].color);
+        const cB = new THREE.Color(sortedCur[Math.floor(t * sortedCur.length) % sortedCur.length].color);
+        const c = cA.lerp(cB, vf);
+
+        positions.push(p.x, p.y, p.z);
+        uvs.push((s / segs) * totalStitches, prevRoundIdx + vf);
+        colors.push(c.r, c.g, c.b);
+      }
+    }
+
+    for (let vi = 0; vi < vSteps; vi++) {
+      const rowA = vi * cols;
+      const rowB = (vi + 1) * cols;
+      for (let s = 0; s < activeSegs; s++) {
+        const a0 = rowA + s;
+        const a1 = rowA + s + 1;
+        const b0 = rowB + s;
+        const b1 = rowB + s + 1;
+        indices.push(a0, b0, a1);
+        indices.push(a1, b0, b1);
+      }
+    }
+
+    const geom = new THREE.BufferGeometry();
+    geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geom.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geom.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    geom.setIndex(indices);
+    geom.computeVertexNormals();
+
+    const mat = isInnerCore
+      ? new THREE.MeshStandardMaterial({
+          vertexColors: true,
+          color: new THREE.Color(0xdad2c9),
+          roughness: 0.96,
+          metalness: 0.0,
+          side: THREE.DoubleSide,
+        })
+      : this.createYarnMaterial(graph.yarnStyle === 'fuzzy', useYarnTexture);
+    const mesh = new THREE.Mesh(geom, mat);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    return mesh;
+  }
+
+  private buildSmoothRoundGeometry(
+    graph: StitchGraph,
+    minRound: number,
+    maxRound: number,
+    radialOffset = 0,
+  ): THREE.BufferGeometry | null {
+    const roundsMap = this.groupNodesByRound(graph.nodes);
+    const roundIndices = Array.from(roundsMap.keys())
+      .filter((r) => r >= minRound && r <= maxRound)
+      .sort((a, b) => a - b);
+
+    // 1-round magic-ring nubs (like Brushbuddy's 4-sc Limbs): render a cozy rounded paw nub
+    if (roundIndices.length === 1) {
+      const ring = roundsMap.get(roundIndices[0])!;
+      if (ring.length >= 3) {
+        let cx = 0;
+        let cy = 0;
+        let cz = 0;
+        for (const n of ring) {
+          cx += n.x;
+          cy += n.y;
+          cz += n.z;
+        }
+        cx /= ring.length;
+        cy /= ring.length;
+        cz /= ring.length;
+        const avgR =
+          ring.reduce((s, n) => s + Math.hypot(n.x - cx, n.z - cz), 0) / ring.length;
+        const nubGeom = new THREE.SphereGeometry(Math.max(0.35, avgR + radialOffset * 0.5), 16, 12);
+        nubGeom.scale(1, 0.72, 1);
+        nubGeom.translate(cx, cy + 0.12, cz);
+        const c = new THREE.Color(ring[0].color);
+        const vCount = nubGeom.getAttribute('position').count;
+        const cols = new Float32Array(vCount * 3);
+        for (let i = 0; i < vCount; i++) {
+          cols[i * 3] = c.r;
+          cols[i * 3 + 1] = c.g;
+          cols[i * 3 + 2] = c.b;
+        }
+        nubGeom.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+        return nubGeom;
+      }
+      return null;
+    }
+
+    if (roundIndices.length < 2) return null;
+
+    const segs = 64; // High radial resolution for smooth 3D yarn displacement relief
+    const rings: {
+      roundIdx: number;
+      stitchCount: number;
+      pts: THREE.Vector3[];
+      colors: THREE.Color[];
+    }[] = [];
+
+    for (const rIdx of roundIndices) {
+      const nodes = roundsMap.get(rIdx)!;
+      if (nodes.length < 2) continue;
+
+      // Sort ring control points by polar angle around ring center so consecutive rings
+      // never twist against each other (eliminates corkscrew spiral artifact).
+      let cx = 0;
+      let cz = 0;
+      for (const n of nodes) {
+        cx += n.x;
+        cz += n.z;
+      }
+      cx /= nodes.length;
+      cz /= nodes.length;
+
+      const sortedNodes = [...nodes].sort((a, b) => {
+        const angA = (Math.atan2(a.z - cz, a.x - cx) + Math.PI * 2) % (Math.PI * 2);
+        const angB = (Math.atan2(b.z - cz, b.x - cx) + Math.PI * 2) % (Math.PI * 2);
+        return angA - angB;
+      });
+
+      const ctrlPts = sortedNodes.map((n) => new THREE.Vector3(n.x, n.y, n.z));
+      const curve = new THREE.CatmullRomCurve3(ctrlPts, true, 'centripetal', 0.5);
+      const pts: THREE.Vector3[] = [];
+      const cols: THREE.Color[] = [];
+
+      for (let s = 0; s <= segs; s++) {
+        const t = (s % segs) / segs;
+        const pt = curve.getPointAt(t);
+        if (radialOffset !== 0) {
+          const rx = pt.x - cx;
+          const rz = pt.z - cz;
+          const rLen = Math.hypot(rx, rz);
+          if (rLen > 1e-4) {
+            pt.x += (rx / rLen) * radialOffset;
+            pt.z += (rz / rLen) * radialOffset;
+          }
+        }
+        pts.push(pt);
+        const srcIdx = Math.floor(t * sortedNodes.length) % sortedNodes.length;
+        cols.push(new THREE.Color(sortedNodes[srcIdx].color));
+      }
+
+      rings.push({ roundIdx: rIdx, stitchCount: sortedNodes.length, pts, colors: cols });
+    }
+
+    if (rings.length < 2) return null;
+
+    // Subdivide each round band vertically (2 steps per round) so displacementMap
+    // sculpts real 3D yarn loops without any sharp accordion pinch
+    const subRings: {
+      vCoord: number;
+      stitchCount: number;
+      pts: THREE.Vector3[];
+      colors: THREE.Color[];
+    }[] = [];
+
+    for (let ri = 0; ri < rings.length; ri++) {
+      const cur = rings[ri];
+      subRings.push({
+        vCoord: cur.roundIdx,
+        stitchCount: cur.stitchCount,
+        pts: cur.pts,
+        colors: cur.colors,
+      });
+      if (ri < rings.length - 1) {
+        const next = rings[ri + 1];
+        const midPts: THREE.Vector3[] = [];
+        const midCols: THREE.Color[] = [];
+        for (let s = 0; s <= segs; s++) {
+          midPts.push(cur.pts[s].clone().lerp(next.pts[s], 0.5));
+          midCols.push(cur.colors[s].clone().lerp(next.colors[s], 0.5));
+        }
+        subRings.push({
+          vCoord: cur.roundIdx + 0.5,
+          stitchCount: (cur.stitchCount + next.stitchCount) * 0.5,
+          pts: midPts,
+          colors: midCols,
+        });
+      }
+    }
+
+    const colsPerRing = segs + 1;
+    const positions: number[] = [];
+    const uvs: number[] = [];
+    const colors: number[] = [];
+    const indices: number[] = [];
+
+    for (let ri = 0; ri < subRings.length; ri++) {
+      const ring = subRings[ri];
+      for (let s = 0; s < colsPerRing; s++) {
+        const p = ring.pts[s];
+        const c = ring.colors[s];
+        positions.push(p.x, p.y, p.z);
+        uvs.push((s / segs) * ring.stitchCount, ring.vCoord);
+        colors.push(c.r, c.g, c.b);
+      }
+    }
+
+    // Outward-facing winding: (b0 - a0) x (a1 - a0) points radially OUTWARD
+    for (let ri = 0; ri < subRings.length - 1; ri++) {
+      const rowA = ri * colsPerRing;
+      const rowB = (ri + 1) * colsPerRing;
+      for (let s = 0; s < segs; s++) {
+        const a0 = rowA + s;
+        const a1 = rowA + s + 1;
+        const b0 = rowB + s;
+        const b1 = rowB + s + 1;
+        indices.push(a0, b0, a1);
+        indices.push(a1, b0, b1);
+      }
+    }
+
+    // Smooth closed bottom cap (magic ring at round 0)
+    if (rings[0].roundIdx === 0) {
+      const r0 = rings[0];
+      const center = new THREE.Vector3();
+      for (let s = 0; s < segs; s++) center.add(r0.pts[s]);
+      center.divideScalar(segs);
+      center.y -= 0.2;
+
+      const centerIdx = positions.length / 3;
+      const c0 = r0.colors[0];
+      positions.push(center.x, center.y, center.z);
+      uvs.push(r0.stitchCount * 0.5, -0.5);
+      colors.push(c0.r, c0.g, c0.b);
+
+      for (let s = 0; s < segs; s++) {
+        indices.push(centerIdx, s, s + 1);
+      }
+    }
+
+    // Smooth closed top cap (when final round is closed/small)
+    const lastRing = rings[rings.length - 1];
+    const prevRing = rings[rings.length - 2];
+    const isFinalRound = lastRing.roundIdx === graph.roundCount - 1;
+    if (isFinalRound && (lastRing.stitchCount <= 8 || lastRing.stitchCount < prevRing.stitchCount)) {
+      const center = new THREE.Vector3();
+      for (let s = 0; s < segs; s++) center.add(lastRing.pts[s]);
+      center.divideScalar(segs);
+      center.y += 0.2;
+
+      const centerIdx = positions.length / 3;
+      const cLast = lastRing.colors[0];
+      positions.push(center.x, center.y, center.z);
+      uvs.push(lastRing.stitchCount * 0.5, lastRing.roundIdx + 0.5);
+      colors.push(cLast.r, cLast.g, cLast.b);
+
+      const base = (subRings.length - 1) * colsPerRing;
+      for (let s = 0; s < segs; s++) {
+        indices.push(centerIdx, base + s + 1, base + s);
+      }
+    }
+
+    const geom = new THREE.BufferGeometry();
+    geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geom.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geom.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    geom.setIndex(indices);
+    geom.computeVertexNormals();
+    return geom;
+  }
+
+  private buildFlatRowGeometry(
+    graph: StitchGraph,
+    minRound: number,
+    maxRound: number,
+  ): THREE.BufferGeometry | null {
+    const positions = new Float32Array(graph.nodes.length * 3);
+    const uvs = new Float32Array(graph.nodes.length * 2);
+    const colors = new Float32Array(graph.nodes.length * 3);
+    const tmpColor = new THREE.Color();
+
+    for (let i = 0; i < graph.nodes.length; i++) {
+      const n = graph.nodes[i];
+      positions[i * 3] = n.x;
+      positions[i * 3 + 1] = n.y;
+      positions[i * 3 + 2] = n.z;
+      uvs[i * 2] = n.stitchInRound;
+      uvs[i * 2 + 1] = n.roundIndex;
+      tmpColor.set(n.color);
+      colors[i * 3] = tmpColor.r;
+      colors[i * 3 + 1] = tmpColor.g;
+      colors[i * 3 + 2] = tmpColor.b;
+    }
+
+    const indices: number[] = [];
+    for (const [ia, ib, ic] of graph.triangles) {
+      const a = graph.nodes[ia];
+      const b = graph.nodes[ib];
+      const c = graph.nodes[ic];
+      const minR = Math.min(a.roundIndex, b.roundIndex, c.roundIndex);
+      const maxR = Math.max(a.roundIndex, b.roundIndex, c.roundIndex);
+      if (maxR < minRound || minR > maxRound) continue;
+      indices.push(ia, ib, ic);
+    }
+
+    if (indices.length === 0) return null;
+
+    const geom = new THREE.BufferGeometry();
+    geom.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geom.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+    geom.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    geom.setIndex(indices);
+    geom.computeVertexNormals();
+    return geom;
+  }
+
+  private createActiveRoundHighlight(
+    graph: StitchGraph,
+    activeRoundIdx: number,
+    stitchInRound: number,
+  ): THREE.Group | null {
+    const ring = graph.nodes.filter((n) => n.roundIndex === activeRoundIdx);
+    if (ring.length === 0) return null;
+
+    // Sort ring nodes by polar angle so stitchInRound matches the exact stepped edge of partialMesh
+    let sorted = ring;
+    if (graph.mode === 'round' && ring.length >= 2) {
+      let cx = 0;
+      let cz = 0;
+      for (const n of ring) {
+        cx += n.x;
+        cz += n.z;
+      }
+      cx /= ring.length;
+      cz /= ring.length;
+      sorted = [...ring].sort((a, b) => {
+        const angA = (Math.atan2(a.z - cz, a.x - cx) + Math.PI * 2) % (Math.PI * 2);
+        const angB = (Math.atan2(b.z - cz, b.x - cx) + Math.PI * 2) % (Math.PI * 2);
+        return angA - angB;
+      });
+    }
+
+    const group = new THREE.Group();
+
+    // Delicate stitch-marker ring positioned right at the working stitch step
+    const clampedIdx = Math.min(sorted.length - 1, Math.max(0, stitchInRound));
+    const curNode = sorted[clampedIdx];
+    const markerGeom = new THREE.TorusGeometry(0.14, 0.026, 8, 20);
+    const markerMat = new THREE.MeshStandardMaterial({
+      color: 0xd99b66,
+      emissive: 0xc98a5b,
+      emissiveIntensity: 0.5,
+      roughness: 0.35,
+    });
+    const marker = new THREE.Mesh(markerGeom, markerMat);
+    marker.position.set(
+      curNode.x + curNode.nx * 0.14,
+      curNode.y + curNode.ny * 0.14,
+      curNode.z + curNode.nz * 0.14,
+    );
+    marker.lookAt(
+      curNode.x + curNode.nx * 1.2,
+      curNode.y + curNode.ny * 1.2,
+      curNode.z + curNode.nz * 1.2,
+    );
+    group.add(marker);
+
+    return group;
+  }
+
+  private createGraphOverlay(graph: StitchGraph, highlightRoundIdx: number): THREE.Group {
+    const group = new THREE.Group();
+
+    const linePositions: number[] = [];
+    for (const e of graph.edges) {
+      if (e.kind !== 'horizontal' && e.kind !== 'vertical') continue;
+      const a = graph.nodes[e.a];
+      const b = graph.nodes[e.b];
+      linePositions.push(a.x, a.y, a.z, b.x, b.y, b.z);
+    }
+
+    if (linePositions.length > 0) {
+      const lineGeom = new THREE.BufferGeometry();
+      lineGeom.setAttribute('position', new THREE.Float32BufferAttribute(linePositions, 3));
+      const lineMat = new THREE.LineBasicMaterial({
+        color: 0x787067,
+        transparent: true,
+        opacity: 0.72,
+      });
+      group.add(new THREE.LineSegments(lineGeom, lineMat));
+    }
+
+    const nodeGeom = new THREE.SphereGeometry(0.22, 10, 8);
+    const nodeMat = new THREE.MeshStandardMaterial({ roughness: 0.4, metalness: 0.08 });
+    const inst = new THREE.InstancedMesh(nodeGeom, nodeMat, graph.nodes.length);
+    const dummy = new THREE.Object3D();
+    const color = new THREE.Color();
+
+    for (let i = 0; i < graph.nodes.length; i++) {
+      const n = graph.nodes[i];
+      dummy.position.set(n.x, n.y, n.z);
+      dummy.scale.setScalar(n.roundIndex === highlightRoundIdx ? 1.45 : 1.0);
+      dummy.updateMatrix();
+      inst.setMatrixAt(i, dummy.matrix);
+      color.set(
+        n.roundIndex === highlightRoundIdx
+          ? '#ffd18c'
+          : this.stitchKindColor(n.kind, n.loop),
+      );
+      inst.setColorAt(i, color);
+    }
+
+    inst.instanceMatrix.needsUpdate = true;
+    if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+    group.add(inst);
+
+    return group;
+  }
+
+  private groupNodesByRound(nodes: StitchNode[]): Map<number, StitchNode[]> {
+    const map = new Map<number, StitchNode[]>();
+    for (const n of nodes) {
+      let arr = map.get(n.roundIndex);
+      if (!arr) {
+        arr = [];
+        map.set(n.roundIndex, arr);
+      }
+      arr.push(n);
+    }
+    return map;
+  }
+
+  /**
+   * Generates a 256x256 tileable 3D yarn-strand heightfield for a realistic
+   * interlocking amigurumi single-crochet stitch (plump cylindrical twisted-ply
+   * yarn cords weaving over/under each other), then derives both an AO-shaded
+   * albedo texture and tangent-space normal maps.
+   */
+  private createCrochetTextures(): {
+    colorTex: THREE.CanvasTexture;
+    normalTex: THREE.CanvasTexture;
+    fuzzyNormalTex: THREE.CanvasTexture;
+    heightTex: THREE.CanvasTexture;
+  } {
+    const size = 256;
+    const height = new Float32Array(size * size);
+    const fuzzyHeight = new Float32Array(size * size);
+
+    // Subtle woven under-base so zero harsh background gaps show through
+    height.fill(0.14);
+
+    // Helper: stamp a cylindrical, twisted 3-ply yarn cord along a cubic Bezier curve
+    // with seamless toroidal wrapping in X and Y.
+    const paintStrand = (
+      buf: Float32Array,
+      p0: [number, number],
+      p1: [number, number],
+      p2: [number, number],
+      p3: [number, number],
+      radius: number,
+      zStart: number,
+      zEnd: number,
+      plyFreq: number,
+      plyAmp: number,
+    ) => {
+      const steps = 90;
+      let arcLen = 0;
+      let prevX = p0[0] * size;
+      let prevY = p0[1] * size;
+      const radPx = radius * size;
+      const radCeil = Math.ceil(radPx) + 1;
+
+      for (let i = 0; i <= steps; i++) {
+        const t = i / steps;
+        const mt = 1 - t;
+        const bx =
+          (mt * mt * mt * p0[0] +
+            3 * mt * mt * t * p1[0] +
+            3 * mt * t * t * p2[0] +
+            t * t * t * p3[0]) *
+          size;
+        const by =
+          (mt * mt * mt * p0[1] +
+            3 * mt * mt * t * p1[1] +
+            3 * mt * t * t * p2[1] +
+            t * t * t * p3[1]) *
+          size;
+
+        // Tangent for helical ply twist direction
+        const tx =
+          3 * mt * mt * (p1[0] - p0[0]) +
+          6 * mt * t * (p2[0] - p1[0]) +
+          3 * t * t * (p3[0] - p2[0]);
+        const ty =
+          3 * mt * mt * (p1[1] - p0[1]) +
+          6 * mt * t * (p2[1] - p1[1]) +
+          3 * t * t * (p3[1] - p2[1]);
+        const tLen = Math.hypot(tx, ty) || 1;
+        const nx = -ty / tLen;
+        const ny = tx / tLen;
+
+        if (i > 0) {
+          arcLen += Math.hypot(bx - prevX, by - prevY) / size;
+        }
+        prevX = bx;
+        prevY = by;
+
+        const baseZ = zStart + (zEnd - zStart) * t;
+        const cx = Math.round(bx);
+        const cy = Math.round(by);
+
+        for (let oy = -radCeil; oy <= radCeil; oy++) {
+          for (let ox = -radCeil; ox <= radCeil; ox++) {
+            const dx = cx + ox - bx;
+            const dy = cy + oy - by;
+            const distSq = dx * dx + dy * dy;
+            if (distSq >= radPx * radPx) continue;
+
+            const normDist = Math.sqrt(distSq) / radPx;
+            const cyl = Math.sqrt(Math.max(0, 1 - normDist * normDist));
+            const signedAcross = (dx * nx + dy * ny) / radPx;
+            const ply = Math.sin(arcLen * plyFreq + signedAcross * 2.6) * plyAmp;
+            const hVal = baseZ + cyl * (0.46 + ply);
+
+            const wx = ((cx + ox) % size + size) % size;
+            const wy = ((cy + oy) % size + size) % size;
+            const idx = wy * size + wx;
+            if (hVal > buf[idx]) {
+              buf[idx] = hVal;
+            }
+          }
+        }
+      }
+    };
+
+    // Real interlocking amigurumi single-crochet ("yarn-under X / plump loop") architecture:
+    // 1. Back tucked post (sits behind the crossing legs)
+    paintStrand(height, [0.02, 0.45], [0.22, 0.32], [0.78, 0.32], [0.98, 0.45], 0.16, 0.16, 0.18, 28, 0.08);
+    // 2. Lower-left tucked foot wrapping from stitch below
+    paintStrand(height, [0.16, 1.02], [0.20, 0.72], [0.34, 0.56], [0.46, 0.32], 0.175, 0.22, 0.40, 34, 0.10);
+    // 3. Lower-right tucked foot
+    paintStrand(height, [0.84, 1.02], [0.80, 0.72], [0.66, 0.56], [0.54, 0.32], 0.175, 0.24, 0.42, 34, 0.10);
+    // 4. Front-left plump leg (curves inward cleanly, hugging center)
+    paintStrand(height, [0.22, 0.94], [0.28, 0.68], [0.44, 0.46], [0.66, 0.20], 0.185, 0.34, 0.52, 36, 0.11);
+    // 5. Front-right crossing leg (crosses snugly over left leg like yarn-under amigurumi sc)
+    paintStrand(height, [0.78, 0.94], [0.70, 0.66], [0.52, 0.48], [0.32, 0.20], 0.185, 0.38, 0.54, 36, 0.11);
+    // 6. Plump horizontal top collar / chain head binding the stitch cleanly across the top
+    paintStrand(height, [-0.04, 0.14], [0.26, 0.06], [0.74, 0.20], [1.04, 0.14], 0.165, 0.42, 0.46, 32, 0.10);
+
+    // Create fuzzy variant: softer yarn cords + plush fiber halo micro-texture
+    for (let i = 0; i < size * size; i++) {
+      const x = i % size;
+      const y = (i / size) | 0;
+      // Softly blend with deterministic plush fiber grain
+      const fiber =
+        (Math.sin(x * 0.73 + y * 0.41) * Math.cos(x * 0.37 - y * 0.89) +
+          Math.sin((x + y) * 1.37) * 0.5) *
+        0.045;
+      fuzzyHeight[i] = height[i] * 0.82 + 0.14 + fiber;
+    }
+
+    // Derive tactile AO-shaded albedo + grayscale displacement heightmap from heightfield
+    const colorCanvas = document.createElement('canvas');
+    colorCanvas.width = size;
+    colorCanvas.height = size;
+    const cctx = colorCanvas.getContext('2d')!;
+    const cimg = cctx.createImageData(size, size);
+    const cdata = cimg.data;
+
+    const heightCanvas = document.createElement('canvas');
+    heightCanvas.width = size;
+    heightCanvas.height = size;
+    const hctx = heightCanvas.getContext('2d')!;
+    const himg = hctx.createImageData(size, size);
+    const hdata = himg.data;
+
+    for (let i = 0; i < size * size; i++) {
+      const h = Math.max(0, Math.min(1, height[i]));
+      const ao = 0.68 + 0.32 * Math.pow(h, 0.65);
+      const r = Math.min(255, Math.round(ao * 255));
+      const g = Math.min(255, Math.round((ao * 0.994) * 255));
+      const b = Math.min(255, Math.round((ao * 0.982) * 255));
+      const p = i * 4;
+      cdata[p] = r;
+      cdata[p + 1] = g;
+      cdata[p + 2] = b;
+      cdata[p + 3] = 255;
+
+      const hv = Math.round(h * 255);
+      hdata[p] = hv;
+      hdata[p + 1] = hv;
+      hdata[p + 2] = hv;
+      hdata[p + 3] = 255;
+    }
+    cctx.putImageData(cimg, 0, 0);
+    hctx.putImageData(himg, 0, 0);
+
+    const wrap = (canvas: HTMLCanvasElement, isColor: boolean) => {
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.anisotropy = 4;
+      if (isColor) tex.colorSpace = THREE.SRGBColorSpace;
+      tex.needsUpdate = true;
+      return tex;
+    };
+
+    return {
+      colorTex: wrap(colorCanvas, true),
+      normalTex: wrap(this.heightBufferToNormalCanvas(height, size, 5.4), false),
+      fuzzyNormalTex: wrap(this.heightBufferToNormalCanvas(fuzzyHeight, size, 4.2), false),
+      heightTex: wrap(heightCanvas, false),
+    };
+  }
+
+  private heightBufferToNormalCanvas(
+    buf: Float32Array,
+    size: number,
+    strength: number,
+  ): HTMLCanvasElement {
+    const out = document.createElement('canvas');
+    out.width = size;
+    out.height = size;
+    const octx = out.getContext('2d')!;
+    const oimg = octx.createImageData(size, size);
+    const odata = oimg.data;
+
+    const sample = (x: number, y: number) => {
+      const wx = ((x % size) + size) % size;
+      const wy = ((y % size) + size) % size;
+      return buf[wy * size + wx];
+    };
+
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        // 3x3 Sobel filter for smooth, artifact-free 3D yarn normals
+        const tl = sample(x - 1, y - 1);
+        const t = sample(x, y - 1);
+        const tr = sample(x + 1, y - 1);
+        const l = sample(x - 1, y);
+        const r = sample(x + 1, y);
+        const bl = sample(x - 1, y + 1);
+        const b = sample(x, y + 1);
+        const br = sample(x + 1, y + 1);
+
+        const dx = ((tr + 2 * r + br) - (tl + 2 * l + bl)) * 0.25 * strength;
+        const dy = ((bl + 2 * b + br) - (tl + 2 * t + tr)) * 0.25 * strength;
+        const nz = 1.0;
+        const len = Math.hypot(-dx, -dy, nz);
+
+        const idx = (y * size + x) * 4;
+        odata[idx] = Math.round(((-dx / len) * 0.5 + 0.5) * 255);
+        odata[idx + 1] = Math.round(((-dy / len) * 0.5 + 0.5) * 255);
+        odata[idx + 2] = Math.round(((nz / len) * 0.5 + 0.5) * 255);
+        odata[idx + 3] = 255;
+      }
+    }
+
+    octx.putImageData(oimg, 0, 0);
+    return out;
+  }
+
+  private stitchKindColor(kind: StitchKind, loop: StitchNode['loop']): string {
+    if (loop === 'blo' || loop === 'flo') return '#e6c667';
+    if (kind === 'inc' || kind === 'inc3') return '#7ec485';
+    if (kind === 'dec' || kind === 'dec3') return '#e07a68';
+    if (kind === 'ch') return '#87b2db';
+    return '#f2ede7';
+  }
+}

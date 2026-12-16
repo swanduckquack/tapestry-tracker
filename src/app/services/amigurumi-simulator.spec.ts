@@ -1,0 +1,168 @@
+import { TestBed } from '@angular/core/testing';
+import { describe, expect, it } from 'vitest';
+import { AmigurumiStudioComponent } from '../components/amigurumi-studio/amigurumi-studio.component';
+import { AmigurumiParserService } from './amigurumi-parser.service';
+import { AmigurumiPhysicsService } from './amigurumi-physics.service';
+import { AMIGURUMI_PRESETS } from './amigurumi-presets';
+import { AmigurumiScalerService } from './amigurumi-scaler.service';
+
+describe('AmigurumiParserService & AmigurumiPhysicsService', () => {
+  const parser = new AmigurumiParserService();
+  const physics = new AmigurumiPhysicsService();
+  const scaler = new AmigurumiScalerService();
+
+  it('parses the Ami Amour Brushbuddy preset cleanly with all 4 parts (Body, Limbs, Claws, Wire Cover)', () => {
+    const brushbuddy = AMIGURUMI_PRESETS.find((p) => p.id === 'brushbuddy')!;
+    const parsed = parser.parsePattern(brushbuddy.patternText);
+
+    expect(parsed.warnings).toEqual([]);
+    expect(parsed.parts).toHaveLength(4);
+
+    const [body, limbs, claws, wireCover] = parsed.parts;
+    expect(body.name).toBe('BODY');
+    expect(body.yarnStyle).toBe('fuzzy');
+    expect(body.rounds).toHaveLength(47);
+    expect(body.rounds[0].actualCount).toBe(6);
+    expect(body.rounds[1].actualCount).toBe(12);
+    expect(body.rounds[2].actualCount).toBe(15);
+    expect(body.rounds[44].actualCount).toBe(15);
+    expect(body.rounds[45].actualCount).toBe(12);
+    expect(body.rounds[46].actualCount).toBe(6);
+
+    expect(limbs.name).toBe('LIMBS');
+    expect(limbs.quantity).toBe(4);
+    expect(limbs.rounds).toHaveLength(1);
+    expect(limbs.rounds[0].actualCount).toBe(4);
+
+    expect(claws.name).toBe('CLAWS');
+    expect(claws.quantity).toBe(4);
+    expect(claws.rounds).toHaveLength(1);
+    expect(claws.rounds[0].actualCount).toBe(13);
+
+    // Also parses raw pasted claw line without "Row 1:" prefix and with trailing period,
+    // and preserves it cleanly when scaled to 0.75x (never turning it into a magic ring!)
+    const rawClaw = parser.parsePattern(
+      `CLAWS (make 4)\nCh 3, sl st back 2 ch, ch 2, sl st back 2 ch, ch 2, sl st back 2 ch.`,
+    );
+    expect(rawClaw.warnings).toEqual([]);
+    expect(rawClaw.parts[0].mode).toBe('row');
+    expect(rawClaw.parts[0].rounds[0].actualCount).toBe(13);
+    const scaledClaw = scaler.scalePart(rawClaw.parts[0], 0.75);
+    expect(scaledClaw.rounds[0].actualCount).toBe(13);
+    expect(scaledClaw.rounds[0].rawText).toContain('sl st back 2 ch');
+
+    expect(wireCover.name).toBe('WIRE COVER');
+    expect(wireCover.mode).toBe('row');
+    expect(wireCover.rounds).toHaveLength(5); // Foundation + Rows 1-4
+    expect(wireCover.rounds[0].actualCount).toBe(51);
+    expect(wireCover.rounds[1].actualCount).toBe(50);
+    expect(wireCover.rounds[4].actualCount).toBe(50);
+  });
+
+  it('parses every built-in preset without warnings', () => {
+    for (const preset of AMIGURUMI_PRESETS) {
+      const parsed = parser.parsePattern(preset.patternText);
+      expect(parsed.warnings, `Preset ${preset.id} had warnings`).toEqual([]);
+      expect(parsed.parts.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('simulates Brushbuddy body into an elongated 3D tube with finite coordinates', () => {
+    const brushbuddy = AMIGURUMI_PRESETS.find((p) => p.id === 'brushbuddy')!;
+    const parsed = parser.parsePattern(brushbuddy.patternText);
+    const bodyGraph = parser.buildStitchGraph(parsed.parts[0]);
+    const sim = physics.simulate(bodyGraph);
+
+    expect(sim.nodes.length).toBe(6 + 12 + 43 * 15 + 12 + 6);
+    expect(sim.triangles.length).toBeGreaterThan(100);
+    expect(sim.bounds.height).toBeGreaterThan(sim.bounds.width * 4);
+    for (const node of sim.nodes) {
+      expect(Number.isFinite(node.x)).toBe(true);
+      expect(Number.isFinite(node.y)).toBe(true);
+      expect(Number.isFinite(node.z)).toBe(true);
+    }
+  });
+
+  it('simulates Witch Hat with a flared brim wider than its upper cone', () => {
+    const hat = AMIGURUMI_PRESETS.find((p) => p.id === 'witch-hat')!;
+    const parsed = parser.parsePattern(hat.patternText);
+    const graph = parser.buildStitchGraph(parsed.parts[0]);
+    const sim = physics.simulate(graph);
+
+    const brimNodes = sim.nodes.filter((n) => n.roundIndex === graph.roundCount - 1);
+    const midNodes = sim.nodes.filter((n) => n.roundIndex === 9);
+    const avgRadius = (list: typeof sim.nodes) =>
+      list.reduce((s, n) => s + Math.hypot(n.x, n.z), 0) / list.length;
+
+    expect(avgRadius(brimNodes)).toBeGreaterThan(avgRadius(midNodes) * 2.5);
+  });
+
+  it('simulates ruffled octopus tentacles into 3D space (non-zero depth)', () => {
+    const octo = AMIGURUMI_PRESETS.find((p) => p.id === 'mini-octopus')!;
+    const parsed = parser.parsePattern(octo.patternText);
+    const tentacle = parsed.parts[1];
+    const graph = parser.buildStitchGraph(tentacle);
+    const sim = physics.simulate(graph);
+
+    expect(sim.bounds.depth).toBeGreaterThan(0.5);
+  });
+
+  it('keeps Brushbuddy flat wire cover clean and flat without twisting', () => {
+    const brushbuddy = AMIGURUMI_PRESETS.find((p) => p.id === 'brushbuddy')!;
+    const parsed = parser.parsePattern(brushbuddy.patternText);
+    const wireCover = parsed.parts.find((p) => p.name === 'WIRE COVER')!;
+    const graph = parser.buildStitchGraph(wireCover);
+    const sim = physics.simulate(graph);
+
+    expect(sim.bounds.width).toBeGreaterThan(30);
+    expect(sim.bounds.depth).toBeLessThan(0.5);
+  });
+
+  it('scales Brushbuddy body up and down with the same yarn and exports valid re-parseable pattern text', () => {
+    const brushbuddy = AMIGURUMI_PRESETS.find((p) => p.id === 'brushbuddy')!;
+    const parsed = parser.parsePattern(brushbuddy.patternText);
+    const body = parsed.parts[0];
+
+    const half = scaler.scalePart(body, 0.5);
+    expect(half.rounds.length).toBe(24); // ~50 cm
+    expect(half.rounds[10].actualCount).toBe(8); // ~half of 15 sc
+
+    const bigger = scaler.scalePart(body, 1.5);
+    expect(bigger.rounds.length).toBe(71); // ~150 cm
+    expect(bigger.rounds[35].actualCount).toBe(23); // ~1.5x of 15 sc
+
+    // Independent width (0.5x slender) + length (1.2x long)
+    const slenderLong = scaler.scalePart(body, 0.5, 1.2);
+    expect(slenderLong.rounds.length).toBe(56);
+    expect(slenderLong.rounds[25].actualCount).toBe(8);
+
+    // Round-trip: formatted scaled pattern parses cleanly with zero warnings
+    const scaledAll = parsed.parts.map((p) => scaler.scalePart(p, 0.5));
+    const exportedText = scaler.formatPatternText(scaledAll);
+    const reparsed = parser.parsePattern(exportedText);
+    expect(reparsed.warnings).toEqual([]);
+    expect(reparsed.parts).toHaveLength(4);
+  });
+
+  it('renders AmigurumiStudioComponent with all 4 Brushbuddy parts simulated cleanly', async () => {
+    await TestBed.configureTestingModule({
+      imports: [AmigurumiStudioComponent],
+    }).compileComponents();
+
+    const fixture = TestBed.createComponent(AmigurumiStudioComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const comp = fixture.componentInstance;
+    expect(comp.parsed().parts).toHaveLength(4);
+    expect(comp.simulatedGraphs()).toHaveLength(4);
+
+    // Also test with user's 0.5 width / 1.4 length scale
+    comp.setPatternScale(0.5);
+    comp.setLengthScale(1.4);
+    fixture.detectChanges();
+    expect(comp.simulatedGraphs()).toHaveLength(4);
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('BODY');
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('CLAWS');
+  });
+});

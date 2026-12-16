@@ -6,6 +6,7 @@ import {
   inject,
   signal,
 } from '@angular/core';
+import { AmigurumiStudioComponent } from './components/amigurumi-studio/amigurumi-studio.component';
 import { AuthSyncModalComponent } from './components/auth-sync/auth-sync-modal.component';
 import { ColorLegendModalComponent } from './components/color-legend/color-legend-modal.component';
 import { GamificationModalComponent } from './components/gamification/gamification-modal.component';
@@ -27,6 +28,7 @@ import { ProjectStoreService } from './services/project-store.service';
 import { SessionStoreService } from './services/session-store.service';
 import { SessionSummaryService } from './services/session-summary.service';
 import { SupabaseService } from './services/supabase.service';
+import { VoiceControlService } from './services/voice-control.service';
 
 @Component({
   selector: 'app-root',
@@ -36,6 +38,7 @@ import { SupabaseService } from './services/supabase.service';
   },
   imports: [
     TopbarComponent,
+    AmigurumiStudioComponent,
     TapestryCanvasComponent,
     SectionQueueComponent,
     ColorLegendModalComponent,
@@ -49,6 +52,8 @@ import { SupabaseService } from './services/supabase.service';
   template: `
     <div class="app-shell">
       <app-topbar
+        [appMode]="appMode()"
+        (appModeChanged)="appMode.set($event)"
         (importClicked)="showImport.set(true)"
         (legendClicked)="showLegend.set(true)"
         (authClicked)="showAuth.set(true)"
@@ -68,7 +73,18 @@ import { SupabaseService } from './services/supabase.service';
       }
 
       <main class="workspace">
-        @if (store.activeProject(); as project) {
+        @if (appMode() === 'amigurumi') {
+          @defer {
+            <app-amigurumi-studio />
+          } @placeholder {
+            <div class="empty-state">
+              <div class="empty-card">
+                <h1>Loading Amigurumi 3D Simulator...</h1>
+                <p>Preparing Three.js renderer and stitch physics engine.</p>
+              </div>
+            </div>
+          }
+        } @else if (store.activeProject(); as project) {
           <div class="split-layout">
             <section class="canvas-pane">
               <app-tapestry-canvas
@@ -154,6 +170,20 @@ import { SupabaseService } from './services/supabase.service';
         <span class="toast-row">{{ gt.title }}</span>
         <span class="toast-sep">·</span>
         <span class="game-toast-detail">{{ gt.detail }}</span>
+      </div>
+    }
+
+    @if (voiceToast(); as vt) {
+      <div class="row-toast voice-toast" role="status" aria-live="polite">
+        <span class="toast-row">🎙 "{{ vt.phrase }}"</span>
+        <span class="toast-sep">·</span>
+        <span class="game-toast-detail">{{ vt.label }}</span>
+      </div>
+    }
+
+    @if (voice.error(); as verr) {
+      <div class="row-toast voice-toast" role="alert">
+        <span class="toast-row">{{ verr }}</span>
       </div>
     }
 
@@ -452,10 +482,12 @@ export class App {
   readonly sessionStore = inject(SessionStoreService);
   readonly gamification = inject(GamificationService);
   readonly supabase = inject(SupabaseService);
+  readonly voice = inject(VoiceControlService);
   private readonly summarySvc = inject(SessionSummaryService);
   private readonly parser = inject(PdfParserService);
   private readonly destroyRef = inject(DestroyRef);
 
+  readonly appMode = signal<'tapestry' | 'amigurumi'>('amigurumi');
   readonly showImport = signal(false);
   readonly showLegend = signal(false);
   readonly showAuth = signal(false);
@@ -465,6 +497,7 @@ export class App {
   readonly showGamification = signal(false);
   readonly activeSummary = signal<SessionSummaryData | null>(null);
   readonly gameToast = signal<GamificationToast | null>(null);
+  readonly voiceToast = signal<{ phrase: string; label: string } | null>(null);
   readonly rowGlowEvent = signal<{ visualRow: number; seq: number } | null>(null);
   readonly rowToast = signal<{
     completedRow: number;
@@ -474,11 +507,14 @@ export class App {
 
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
   private gameToastTimer: ReturnType<typeof setTimeout> | null = null;
+  private voiceToastTimer: ReturnType<typeof setTimeout> | null = null;
+  private lastVoiceSeq = 0;
 
   constructor() {
     this.destroyRef.onDestroy(() => {
       if (this.toastTimer) clearTimeout(this.toastTimer);
       if (this.gameToastTimer) clearTimeout(this.gameToastTimer);
+      if (this.voiceToastTimer) clearTimeout(this.voiceToastTimer);
     });
 
     effect(() => {
@@ -500,6 +536,30 @@ export class App {
       this.gameToast.set(gt);
       if (this.gameToastTimer) clearTimeout(this.gameToastTimer);
       this.gameToastTimer = setTimeout(() => this.gameToast.set(null), 2800);
+    });
+
+    effect(() => {
+      const cmd = this.voice.lastCommand();
+      if (!cmd || cmd.seq === this.lastVoiceSeq) return;
+      this.lastVoiceSeq = cmd.seq;
+
+      this.voiceToast.set({ phrase: cmd.phrase, label: cmd.label });
+      if (this.voiceToastTimer) clearTimeout(this.voiceToastTimer);
+      this.voiceToastTimer = setTimeout(() => this.voiceToast.set(null), 1800);
+
+      if (this.appMode() === 'tapestry' && this.store.activeProject()) {
+        if (cmd.type === 'next_stitch') {
+          if (cmd.count === 1 && this.store.activeProject()?.trackingMode !== 'row-strip') {
+            this.store.completeCurrentSection();
+          } else {
+            this.store.advanceStitches(cmd.count);
+          }
+        } else if (cmd.type === 'next_round') {
+          this.store.completeCurrentSection();
+        } else if (cmd.type === 'undo') {
+          this.store.undo();
+        }
+      }
     });
   }
 
@@ -585,6 +645,7 @@ export class App {
     ) {
       return;
     }
+    if (this.appMode() !== 'tapestry') return;
     if (!this.store.activeProject()) return;
 
     const target = event.target as HTMLElement | null;

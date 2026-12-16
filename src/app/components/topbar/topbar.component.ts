@@ -1,9 +1,10 @@
-import { ChangeDetectionStrategy, Component, computed, inject, output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, output } from '@angular/core';
 import { GamificationService } from '../../services/gamification.service';
 import { ProjectStoreService } from '../../services/project-store.service';
 import { SessionStoreService } from '../../services/session-store.service';
 import { formatTimerClock } from '../../services/session-summary.service';
 import { SupabaseService } from '../../services/supabase.service';
+import { VoiceControlService } from '../../services/voice-control.service';
 import { ProjectSwitcherComponent } from './project-switcher.component';
 
 @Component({
@@ -17,14 +18,59 @@ import { ProjectSwitcherComponent } from './project-switcher.component';
           <rect x="2.5" y="2.5" width="15" height="15" rx="2" />
           <path d="M7.5 2.5v15M12.5 2.5v15M2.5 7.5h15M2.5 12.5h15" />
         </svg>
-        @if (store.projects().length > 0) {
+        @if (appMode() === 'tapestry' && store.projects().length > 0) {
           <app-project-switcher (importClicked)="importClicked.emit()" />
         } @else {
-          <span class="brand-name">Tapestry Tracker</span>
+          <span class="brand-name">{{ appMode() === 'amigurumi' ? 'Amigurumi 3D' : 'Tapestry Tracker' }}</span>
         }
       </div>
 
+      <div class="mode-switch" role="tablist" aria-label="Workspace mode">
+        <button
+          type="button"
+          class="mode-btn"
+          [class.active]="appMode() === 'tapestry'"
+          (click)="appModeChanged.emit('tapestry')"
+        >
+          Tapestry
+        </button>
+        <button
+          type="button"
+          class="mode-btn"
+          [class.active]="appMode() === 'amigurumi'"
+          (click)="appModeChanged.emit('amigurumi')"
+        >
+          Amigurumi 3D
+        </button>
+      </div>
+
       <div class="topbar-actions">
+        <button
+          type="button"
+          class="icon-btn voice-btn"
+          [class.listening]="voice.listening()"
+          [disabled]="!voice.isSupported"
+          (click)="voice.toggle()"
+          [title]="
+            !voice.isSupported
+              ? 'Voice commands require Chrome or Edge'
+              : voice.listening()
+                ? 'Listening — say next, next 3, next round, undo, or stop listening'
+                : 'Enable hands-free voice commands (next, next round, undo)'
+          "
+          aria-label="Toggle voice commands"
+        >
+          @if (voice.listening()) {
+            <span class="voice-dot"></span>
+          } @else {
+            <svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+              <rect x="5.5" y="2" width="5" height="8" rx="2.5" />
+              <path d="M3.5 7.5a4.5 4.5 0 0 0 9 0M8 12v2.2M6 14.2h4" stroke-linecap="round" />
+            </svg>
+          }
+          <span class="voice-label">{{ voice.listening() ? 'Listening' : 'Voice' }}</span>
+        </button>
+
         @if (store.activeProject()) {
           @if (gamification.config().enabled) {
             <button
@@ -416,6 +462,75 @@ import { ProjectSwitcherComponent } from './project-switcher.component';
       }
     }
 
+    .topbar {
+      position: relative;
+    }
+
+    .mode-switch {
+      display: inline-flex;
+      background: #141210;
+      border: 1px solid #2e2925;
+      border-radius: 8px;
+      padding: 2px;
+      gap: 2px;
+    }
+
+    .mode-btn {
+      background: transparent;
+      border: none;
+      color: #a89f94;
+      font-size: 0.76rem;
+      font-weight: 500;
+      padding: 4px 10px;
+      border-radius: 6px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .mode-btn:hover {
+      color: #f2ede7;
+    }
+
+    .mode-btn.active {
+      background: rgba(201, 138, 91, 0.18);
+      color: #f2ede7;
+    }
+
+    .voice-btn {
+      gap: 6px;
+      padding: 0 10px;
+    }
+
+    .voice-btn.listening {
+      background: rgba(201, 138, 91, 0.2);
+      border-color: rgba(201, 138, 91, 0.65);
+      color: #f2ede7;
+    }
+
+    .voice-btn:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    .voice-label {
+      font-size: 0.74rem;
+      font-weight: 600;
+    }
+
+    .voice-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #e6a15c;
+      box-shadow: 0 0 8px #e6a15c;
+      animation: voicePulse 1.2s ease-in-out infinite;
+    }
+
+    @keyframes voicePulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.8); }
+    }
+
     @media (max-height: 520px) and (orientation: landscape) {
       .topbar {
         height: 38px;
@@ -439,6 +554,10 @@ export class TopbarComponent {
   readonly sessionStore = inject(SessionStoreService);
   readonly gamification = inject(GamificationService);
   readonly supabase = inject(SupabaseService);
+  readonly voice = inject(VoiceControlService);
+
+  readonly appMode = input<'tapestry' | 'amigurumi'>('tapestry');
+  readonly appModeChanged = output<'tapestry' | 'amigurumi'>();
 
   readonly importClicked = output<void>();
   readonly legendClicked = output<void>();
