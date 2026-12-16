@@ -1544,10 +1544,8 @@ export class AmigurumiViewportComponent implements AfterViewInit {
     const use3DLoops = useYarnTexture && !preferLightUvSurface;
 
     if (!isTrackingInProgress) {
-      // Full finished piece
+      // Full finished piece: in Crochet mode render 100% pure connected yarn (zero solid inner core!)
       if (use3DLoops) {
-        const core = this.createUvCrochetMesh(graph, 0, graph.roundCount - 1, false, false, true);
-        if (core) group.add(core);
         const loops = this.createConnectedYarnMesh(graph, graph.roundCount, 0);
         if (loops) group.add(loops);
       } else {
@@ -1557,37 +1555,36 @@ export class AmigurumiViewportComponent implements AfterViewInit {
       return group;
     }
 
-    // 1. Completed rounds (inner plush core + real 3D crocheted yarn loops, or UV surface for dense assembly pieces)
+    // 1. Completed rounds + partial active round:
+    //    In Crochet mode, pure connected 3D yarn strands render everything (no solid core slab).
+    //    In Smooth mode (or ultra-dense fallback), render the smooth UV surface mesh.
     const stitchInRound = progress?.stitchInRound ?? 0;
-    if (completedRounds > 0) {
-      const doneMesh = this.createUvCrochetMesh(
-        graph,
-        0,
-        Math.min(graph.roundCount - 1, completedRounds - 1),
-        useYarnTexture && !use3DLoops,
-        false,
-        use3DLoops,
-      );
-      if (doneMesh) group.add(doneMesh);
-    }
-
-    // 2. Partial active round: each completed stitch rises one stitch higher
-    if (stitchInRound > 0 && activeRoundIdx > 0 && activeRoundIdx < graph.roundCount) {
-      const partialMesh = this.createPartialActiveRoundMesh(
-        graph,
-        activeRoundIdx - 1,
-        activeRoundIdx,
-        stitchInRound,
-        useYarnTexture && !use3DLoops,
-        use3DLoops,
-      );
-      if (partialMesh) group.add(partialMesh);
-    }
-
-    // 3. Real graph-connected 3D crocheted yarn loops for worked stitches
     if (use3DLoops) {
       const loops = this.createConnectedYarnMesh(graph, completedRounds, stitchInRound);
       if (loops) group.add(loops);
+    } else {
+      if (completedRounds > 0) {
+        const doneMesh = this.createUvCrochetMesh(
+          graph,
+          0,
+          Math.min(graph.roundCount - 1, completedRounds - 1),
+          useYarnTexture,
+          false,
+          false,
+        );
+        if (doneMesh) group.add(doneMesh);
+      }
+      if (stitchInRound > 0 && activeRoundIdx > 0 && activeRoundIdx < graph.roundCount) {
+        const partialMesh = this.createPartialActiveRoundMesh(
+          graph,
+          activeRoundIdx - 1,
+          activeRoundIdx,
+          stitchInRound,
+          useYarnTexture,
+          false,
+        );
+        if (partialMesh) group.add(partialMesh);
+      }
     }
 
     // 4. Delicate stitch-marker ring at the working edge
@@ -1841,8 +1838,8 @@ export class AmigurumiViewportComponent implements AfterViewInit {
     if (totalWorked === 0) return null;
 
     const isFuzzy = graph.yarnStyle === 'fuzzy';
-    const baseRadius = isFuzzy ? 0.165 : 0.138;
-    const radialSegs = totalWorked > 900 ? 4 : 5;
+    // Adaptive tube detail for 60 FPS across small amigurumi & large general crochet pieces
+    const radialSegs = totalWorked <= 500 ? 6 : totalWorked <= 900 ? 5 : 4;
 
     const positions: number[] = [];
     const normals: number[] = [];
@@ -1851,7 +1848,7 @@ export class AmigurumiViewportComponent implements AfterViewInit {
     const tmpColor = new THREE.Color();
 
     const getStitchColor = (n: StitchNode): THREE.Color => {
-      const tone = 0.95 + ((n.id * 31) % 9) * 0.011;
+      const tone = 0.94 + ((n.id * 31) % 9) * 0.013;
       return tmpColor.set(n.color).multiplyScalar(tone).clone();
     };
 
@@ -1871,7 +1868,7 @@ export class AmigurumiViewportComponent implements AfterViewInit {
       return best;
     };
 
-    // Pass 1: Continuous braided top-chain strands flowing smoothly around every worked round
+    // Pass 1: Continuous plump braided top-chain strands flowing smoothly around every worked round/row
     for (let rIdx = 0; rIdx < graph.roundCount; rIdx++) {
       if (rIdx > completedRounds) break;
       const list = sortedRounds.get(rIdx);
@@ -1887,6 +1884,12 @@ export class AmigurumiViewportComponent implements AfterViewInit {
       const frontCols: THREE.Color[] = [];
       const backCols: THREE.Color[] = [];
 
+      let avgStep = 0;
+      for (let i = 0; i < limit; i++) {
+        avgStep += frames.get(list[i].id)!.stepDist;
+      }
+      avgStep = Math.max(0.45, Math.min(1.15, avgStep / limit));
+
       for (let i = 0; i < segCount; i++) {
         const fA = frames.get(list[i].id)!;
         const fB = frames.get(list[(i + 1) % limit].id)!;
@@ -1901,12 +1904,12 @@ export class AmigurumiViewportComponent implements AfterViewInit {
           const wave = Math.sin(t * Math.PI);
           const col = cA.clone().lerp(cB, t);
 
-          // Front loop arches gently outward & up; back loop weaves counter-phase
+          // Front loop & back loop weave tightly together into a realistic crochet V-chain braid
           frontPts.push(
-            p.clone().addScaledVector(nrm, -0.02 + wave * 0.085).addScaledVector(up, 0.04 + wave * 0.05),
+            p.clone().addScaledVector(nrm, 0.02 + wave * 0.065).addScaledVector(up, 0.03 + wave * 0.04),
           );
           backPts.push(
-            p.clone().addScaledVector(nrm, -0.05 + (1 - wave) * 0.06).addScaledVector(up, 0.01 - wave * 0.04),
+            p.clone().addScaledVector(nrm, -0.06 + (1 - wave) * 0.05).addScaledVector(up, -0.01 - wave * 0.035),
           );
           frontCols.push(col);
           backCols.push(col);
@@ -1915,18 +1918,19 @@ export class AmigurumiViewportComponent implements AfterViewInit {
       if (!closed) {
         const fLast = frames.get(list[limit - 1].id)!;
         const colLast = getStitchColor(fLast.node);
-        frontPts.push(fLast.pos.clone().addScaledVector(fLast.normal, -0.02));
+        frontPts.push(fLast.pos.clone().addScaledVector(fLast.normal, 0.02));
         backPts.push(fLast.pos.clone().addScaledVector(fLast.normal, -0.05));
         frontCols.push(colLast);
         backCols.push(colLast);
       }
 
-      const chainRadius = baseRadius * 0.82;
+      const chainRadius = avgStep * (isFuzzy ? 0.215 : 0.18);
       this.appendTubeAlongPoints(frontPts, frontCols, chainRadius, radialSegs, closed, positions, normals, colors, indices);
-      this.appendTubeAlongPoints(backPts, backCols, chainRadius * 0.86, radialSegs, closed, positions, normals, colors, indices);
+      this.appendTubeAlongPoints(backPts, backCols, chainRadius * 0.9, radialSegs, closed, positions, normals, colors, indices);
     }
 
-    // Pass 2: Real parent-to-child interlocking V/X yarn legs connecting round r to round r-1
+    // Pass 2: Plump, tight parent-to-child interlocking yarn loops + stitch-head wrap
+    //         Distinguishes sc (tight/dense), hdc (mid-wrap), dc/tr/puff (taller/airier), slst (low), ch (chain-only)
     for (let rIdx = 0; rIdx < graph.roundCount; rIdx++) {
       if (rIdx > completedRounds) break;
       const list = sortedRounds.get(rIdx);
@@ -1938,31 +1942,73 @@ export class AmigurumiViewportComponent implements AfterViewInit {
       const prevList = rIdx > 0 ? sortedRounds.get(rIdx - 1) : undefined;
       const curInfo = roundInfo.get(rIdx)!;
 
+      // Closed magic-ring center loop on Round 0 so there is no gaping hole at the bottom
+      if (rIdx === 0 && graph.mode === 'round' && list.length >= 3 && list.length <= 16) {
+        const mrPts: THREE.Vector3[] = [];
+        const mrCols: THREE.Color[] = [];
+        const mrCol = getStitchColor(list[0]);
+        const mrR = Math.max(0.14, curInfo.radius * 0.28);
+        const mrSegs = 8;
+        for (let k = 0; k < mrSegs; k++) {
+          const ang = (k / mrSegs) * Math.PI * 2;
+          mrPts.push(
+            new THREE.Vector3(
+              curInfo.cx + Math.cos(ang) * mrR,
+              curInfo.cy - 0.05,
+              curInfo.cz + Math.sin(ang) * mrR,
+            ),
+          );
+          mrCols.push(mrCol);
+        }
+        const centerR = Math.max(0.12, Math.min(0.24, curInfo.radius * 0.24));
+        this.appendTubeAlongPoints(mrPts, mrCols, centerR, radialSegs, true, positions, normals, colors, indices);
+      }
+
       for (let i = 0; i < limit; i++) {
         const n = list[i];
+        if (n.kind === 'ch') continue; // Chains are rendered cleanly by the continuous braided chain pass
+
         const fC = frames.get(n.id)!;
         const col = getStitchColor(n);
-        const legR = baseRadius * Math.min(1.05, Math.max(0.72, fC.stepDist * 0.92));
-        const halfW = Math.min(0.32, fC.stepDist * 0.27);
-        const isPuff = n.kind === 'dc' || n.kind === 'tr';
-        const archOut = isPuff ? 0.22 : isFuzzy ? 0.125 : 0.105;
+        const localCell = Math.max(0.45, Math.min(1.15, fC.stepDist));
+        const isTall = n.kind === 'dc' || n.kind === 'tr';
+        const isHdc = n.kind === 'hdc';
+        const isSlst = n.kind === 'slst';
+
+        // Auto-scaled plump yarn gauge: tight & cozy for sc/inc/dec, slightly airier for dc/tr
+        const radiusFactor = isTall
+          ? isFuzzy ? 0.205 : 0.175
+          : isHdc
+            ? isFuzzy ? 0.23 : 0.195
+            : isSlst
+              ? isFuzzy ? 0.19 : 0.165
+              : isFuzzy ? 0.255 : 0.215;
+        const legR = localCell * radiusFactor;
+        const halfW = localCell * (isTall ? 0.22 : 0.29);
+        const archOut = isTall ? 0.14 : isFuzzy ? 0.105 : 0.085;
 
         if (rIdx === 0 || !prevList || prevList.length === 0) {
-          // Magic ring / foundation: connect cleanly from ring center outward to stitch rim
+          // Magic ring / foundation: two plump V-legs radiating from the tight magic-ring center
           if (graph.mode === 'round' && list.length <= 16) {
-            const center = new THREE.Vector3(curInfo.cx, curInfo.cy - 0.04, curInfo.cz);
-            const mid = center.clone().lerp(fC.pos, 0.55).addScaledVector(fC.normal, archOut * 0.8);
-            const pts = [
-              center,
-              mid.clone().addScaledVector(fC.tangent, -halfW * 0.5),
-              fC.pos.clone().addScaledVector(fC.normal, -0.02),
+            const center = new THREE.Vector3(curInfo.cx, curInfo.cy - 0.05, curInfo.cz);
+            const mid = center.clone().lerp(fC.pos, 0.52).addScaledVector(fC.normal, archOut * 0.7);
+            const legA = [
+              center.clone().addScaledVector(fC.tangent, -halfW * 0.3),
+              mid.clone().addScaledVector(fC.tangent, -halfW * 0.65),
+              fC.pos.clone().addScaledVector(fC.tangent, halfW * 0.25),
             ];
-            this.appendTubeAlongPoints(pts, [col, col, col], legR * 0.9, radialSegs, false, positions, normals, colors, indices);
+            const legB = [
+              center.clone().addScaledVector(fC.tangent, halfW * 0.3),
+              mid.clone().addScaledVector(fC.tangent, halfW * 0.65),
+              fC.pos.clone().addScaledVector(fC.tangent, -halfW * 0.25),
+            ];
+            this.appendTubeAlongPoints(legA, [col, col, col], legR * 0.92, radialSegs, false, positions, normals, colors, indices);
+            this.appendTubeAlongPoints(legB, [col, col, col], legR * 0.92, radialSegs, false, positions, normals, colors, indices);
           }
           continue;
         }
 
-        // Resolve actual parent frame(s) in round r-1
+        // Resolve actual parent frame(s) in round/row r-1
         const resolvedParents: NodeFrame[] = [];
         for (const pid of n.parents) {
           const pNode = nodeById.get(pid);
@@ -1981,49 +2027,62 @@ export class AmigurumiViewportComponent implements AfterViewInit {
         const pLeftFrame = resolvedParents[0];
         const pRightFrame = resolvedParents.length >= 2 ? resolvedParents[1] : resolvedParents[0];
         const sameParent = pLeftFrame.node.id === pRightFrame.node.id;
+        const pHalfW = sameParent ? Math.min(0.32, pLeftFrame.stepDist * 0.27) : 0;
 
-        const pHalfW = sameParent ? Math.min(0.28, pLeftFrame.stepDist * 0.24) : 0;
-
-        // Anchor points tucked smoothly into parent top-chain and child top-chain (zero loose ends!)
         const startL = pLeftFrame.pos
           .clone()
           .addScaledVector(pLeftFrame.tangent, -pHalfW)
-          .addScaledVector(pLeftFrame.normal, -0.04);
+          .addScaledVector(pLeftFrame.normal, -0.02);
         const startR = pRightFrame.pos
           .clone()
           .addScaledVector(pRightFrame.tangent, pHalfW)
-          .addScaledVector(pRightFrame.normal, -0.04);
+          .addScaledVector(pRightFrame.normal, -0.02);
 
         const endL = fC.pos
           .clone()
-          .addScaledVector(fC.tangent, halfW * 0.55)
-          .addScaledVector(fC.normal, -0.03);
+          .addScaledVector(fC.tangent, halfW * 0.58)
+          .addScaledVector(fC.normal, -0.01);
         const endR = fC.pos
           .clone()
-          .addScaledVector(fC.tangent, -halfW * 0.55)
-          .addScaledVector(fC.normal, -0.03);
+          .addScaledVector(fC.tangent, -halfW * 0.58)
+          .addScaledVector(fC.normal, -0.01);
 
         const midNormL = pLeftFrame.normal.clone().add(fC.normal).normalize();
         const midNormR = pRightFrame.normal.clone().add(fC.normal).normalize();
 
-        // Left crossing leg (tucked slightly behind right leg for authentic yarn-under X stitch)
+        // Left crossing leg
         const legL = [
           startL,
-          startL.clone().lerp(endL, 0.34).addScaledVector(midNormL, archOut * 0.85).addScaledVector(fC.tangent, -halfW * 0.28),
-          startL.clone().lerp(endL, 0.68).addScaledVector(midNormL, archOut * 0.72).addScaledVector(fC.tangent, halfW * 0.14),
+          startL.clone().lerp(endL, 0.34).addScaledVector(midNormL, archOut * 0.72).addScaledVector(fC.tangent, -halfW * 0.25),
+          startL.clone().lerp(endL, 0.68).addScaledVector(midNormL, archOut * 0.62).addScaledVector(fC.tangent, halfW * 0.14),
           endL,
         ];
-        // Right crossing leg (weaves slightly in front of left leg)
+        // Right crossing leg (weaves slightly in front for authentic X/V stitch relief)
         const legR_pts = [
           startR,
-          startR.clone().lerp(endR, 0.34).addScaledVector(midNormR, archOut * 1.12).addScaledVector(fC.tangent, halfW * 0.28),
-          startR.clone().lerp(endR, 0.68).addScaledVector(midNormR, archOut * 0.96).addScaledVector(fC.tangent, -halfW * 0.14),
+          startR.clone().lerp(endR, 0.34).addScaledVector(midNormR, archOut * 1.05).addScaledVector(fC.tangent, halfW * 0.25),
+          startR.clone().lerp(endR, 0.68).addScaledVector(midNormR, archOut * 0.92).addScaledVector(fC.tangent, -halfW * 0.14),
           endR,
         ];
 
         const legCols = [col, col, col, col];
-        this.appendTubeAlongPoints(legL, legCols, legR * 0.9, radialSegs, false, positions, normals, colors, indices);
-        this.appendTubeAlongPoints(legR_pts, legCols, legR * 0.94, radialSegs, false, positions, normals, colors, indices);
+        this.appendTubeAlongPoints(legL, legCols, legR * 0.94, radialSegs, false, positions, normals, colors, indices);
+        this.appendTubeAlongPoints(legR_pts, legCols, legR, radialSegs, false, positions, normals, colors, indices);
+
+        // Stitch-head / neck yarn-over wrap tucked right behind the crossing legs
+        // (locks the two legs together like real crochet and closes the stitch cell naturally)
+        if (!isSlst) {
+          const parentMid = pLeftFrame.pos.clone().lerp(pRightFrame.pos, 0.5);
+          const wrapT = isTall || isHdc ? 0.54 : 0.62;
+          const wrapCenter = parentMid.clone().lerp(fC.pos, wrapT);
+          const wrapW = localCell * (isTall ? 0.34 : 0.44);
+          const wrapPts = [
+            wrapCenter.clone().addScaledVector(fC.tangent, -wrapW).addScaledVector(fC.normal, -0.05),
+            wrapCenter.clone().addScaledVector(fC.normal, -0.015),
+            wrapCenter.clone().addScaledVector(fC.tangent, wrapW).addScaledVector(fC.normal, -0.05),
+          ];
+          this.appendTubeAlongPoints(wrapPts, [col, col, col], legR * 0.88, radialSegs, false, positions, normals, colors, indices);
+        }
       }
     }
 
@@ -2037,10 +2096,10 @@ export class AmigurumiViewportComponent implements AfterViewInit {
 
     const mat = new THREE.MeshPhysicalMaterial({
       vertexColors: true,
-      roughness: isFuzzy ? 0.94 : 0.84,
+      roughness: isFuzzy ? 0.95 : 0.85,
       metalness: 0.0,
-      sheen: isFuzzy ? 0.88 : 0.42,
-      sheenRoughness: isFuzzy ? 0.66 : 0.78,
+      sheen: isFuzzy ? 0.9 : 0.45,
+      sheenRoughness: isFuzzy ? 0.65 : 0.76,
       sheenColor: new THREE.Color(isFuzzy ? 0xfff5e8 : 0xf2e8dc),
     });
 
