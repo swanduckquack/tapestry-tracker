@@ -57,9 +57,9 @@ export interface PartTrackProgress {
             class="vp-btn"
             [class.accent]="trackpadMode()"
             (click)="trackpadMode.set(!trackpadMode())"
-            title="Trackpad mode: 2-finger orbit, Shift+2-finger pan, pinch zoom. Mouse mode: scroll zoom, MMB orbit, Shift+MMB pan."
+            title="Scroll: Zoom (recommended on Windows & mice — drag to orbit, Shift+drag or Right-drag to pan, scroll/pinch to zoom). 2F Orbit (best on macOS trackpads without scroll axis-lock)."
           >
-            {{ trackpadMode() ? 'Trackpad' : 'Mouse' }}
+            {{ trackpadMode() ? '2F Orbit' : 'Scroll: Zoom' }}
           </button>
         </div>
         <div class="vp-group">
@@ -92,9 +92,9 @@ export interface PartTrackProgress {
 
       <div class="viewport-hint">
         @if (trackpadMode()) {
-          2-finger orbit · Shift+2-finger pan · Pinch zoom · 1/3/7 views · F focus
+          Drag / 2-finger orbit · Shift+drag pan · Pinch zoom · 1/3/7 views · F focus
         } @else {
-          MMB/Drag orbit · Shift+MMB/RMB pan · Scroll zoom · 1/3/7 views · F focus
+          Drag / Alt+drag orbit · Right-drag / Shift+drag pan · Scroll / Pinch zoom · 1/3/7 views
         }
         @if (axisLock() !== 'all') {
           · Axis: {{ axisLock().toUpperCase() }}
@@ -237,7 +237,7 @@ export class AmigurumiViewportComponent implements AfterViewInit {
   readonly axisLock = input<'all' | 'x' | 'y' | 'z' | 'yz' | 'xz' | 'xy'>('all');
   readonly mirrorPairs = input<boolean>(true);
   readonly modalAction = input<{ action: 'grab' | 'rotate' | 'confirm' | 'cancel'; seq: number } | null>(null);
-  readonly trackpadMode = signal<boolean>(true);
+  readonly trackpadMode = signal<boolean>(false);
   readonly modalTransform = signal<{
     mode: 'translate' | 'rotate';
     pivot: THREE.Vector3;
@@ -778,12 +778,16 @@ export class AmigurumiViewportComponent implements AfterViewInit {
       ev.preventDefault();
       this.cameraAnim = null;
 
-      // Trackpad pinch-to-zoom (browsers emit wheel + ctrlKey) or Mouse mode vertical scroll
-      const isDiscreteMouseWheel =
-        !this.trackpadMode() && ev.deltaX === 0 && !ev.shiftKey;
+      // Shift + scroll/2-finger -> screen-space Pan
+      if (ev.shiftKey && !ev.ctrlKey) {
+        this.panCameraByPixels(ev.deltaX * 0.9, ev.deltaY * 0.9);
+        return;
+      }
 
-      if (ev.ctrlKey || isDiscreteMouseWheel) {
-        const zoomFactor = Math.exp(ev.deltaY * (ev.ctrlKey ? 0.0085 : 0.0014));
+      // Pinch-to-zoom (ctrlKey) OR standard Scroll: Zoom mode (recommended on Windows trackpads & mice)
+      if (ev.ctrlKey || !this.trackpadMode()) {
+        const delta = Math.abs(ev.deltaY) >= Math.abs(ev.deltaX) ? ev.deltaY : ev.deltaX;
+        const zoomFactor = Math.exp(delta * (ev.ctrlKey ? 0.0085 : 0.0018));
         const offset = this.camera.position.clone().sub(this.controls.target);
         const nextDist = Math.max(2.0, Math.min(260, offset.length() * zoomFactor));
         offset.normalize().multiplyScalar(nextDist);
@@ -792,19 +796,17 @@ export class AmigurumiViewportComponent implements AfterViewInit {
         return;
       }
 
-      // Shift + 2-finger scroll -> screen-space Pan (Blender trackpad pan)
-      if (ev.shiftKey) {
-        this.panCameraByPixels(ev.deltaX * 0.9, ev.deltaY * 0.9);
-        return;
-      }
-
-      // 2-finger swipe -> smooth damped free-axis Orbit (Blender trackpad orbit)
+      // Opt-in 2F Orbit mode (for macOS trackpads without OS scroll-axis rail lock)
       this.wheelOrbitVel.theta -= ev.deltaX * 0.0028;
       this.wheelOrbitVel.phi -= ev.deltaY * 0.0028;
     };
 
-    // 2. Blender Shift+MMB / Shift+Alt+LMB (Pan) & Ctrl+MMB / Ctrl+Alt+LMB (Drag-Zoom)
-    let chordMode: 'none' | 'pan' | 'zoom' = 'none';
+    // 2. Blender Emulate-3-Button-Mouse & Trackpad drags:
+    //    - Alt+LMB drag -> Free 360° Orbit anywhere (even over gizmo/pieces)
+    //    - Shift+LMB drag (>5px) / Shift+MMB / Shift+Alt+LMB -> Pan (Shift+Click still multi-selects)
+    //    - Ctrl+MMB / Ctrl+Alt+LMB -> Smooth drag-zoom
+    let chordMode: 'none' | 'orbit' | 'pan' | 'zoom' = 'none';
+    let pendingShiftPan: { x: number; y: number } | null = null;
     let lastX = 0;
     let lastY = 0;
 
@@ -821,6 +823,14 @@ export class AmigurumiViewportComponent implements AfterViewInit {
         return;
       }
 
+      // Shift + Left-drag -> Pan once moved > 5px (keeps Shift+Click multi-select working)
+      if (ev.button === 0 && ev.shiftKey && !ev.altKey && !ev.ctrlKey && !ev.metaKey) {
+        pendingShiftPan = { x: ev.clientX, y: ev.clientY };
+        lastX = ev.clientX;
+        lastY = ev.clientY;
+        return;
+      }
+
       const isMiddle = ev.button === 1;
       const isAltLeft = ev.button === 0 && ev.altKey;
       if (!isMiddle && !isAltLeft) return;
@@ -829,11 +839,14 @@ export class AmigurumiViewportComponent implements AfterViewInit {
         chordMode = 'pan';
       } else if (ev.ctrlKey || ev.metaKey) {
         chordMode = 'zoom';
+      } else if (isAltLeft) {
+        chordMode = 'orbit';
       } else {
         return;
       }
 
       ev.preventDefault();
+      ev.stopPropagation();
       this.cameraAnim = null;
       lastX = ev.clientX;
       lastY = ev.clientY;
@@ -855,13 +868,31 @@ export class AmigurumiViewportComponent implements AfterViewInit {
         return;
       }
 
+      if (pendingShiftPan && chordMode === 'none') {
+        const moved = Math.hypot(ev.clientX - pendingShiftPan.x, ev.clientY - pendingShiftPan.y);
+        if (moved > 5) {
+          chordMode = 'pan';
+          pendingShiftPan = null;
+          this.cameraAnim = null;
+          if (this.controls) this.controls.enabled = false;
+        }
+      }
+
       if (chordMode === 'none' || !this.camera || !this.controls) return;
       const dx = ev.clientX - lastX;
       const dy = ev.clientY - lastY;
       lastX = ev.clientX;
       lastY = ev.clientY;
 
-      if (chordMode === 'pan') {
+      if (chordMode === 'orbit') {
+        const offset = this.camera.position.clone().sub(this.controls.target);
+        const sph = new THREE.Spherical().setFromVector3(offset);
+        sph.theta -= dx * 0.0075;
+        sph.phi = Math.max(0.06, Math.min(Math.PI - 0.06, sph.phi - dy * 0.0075));
+        offset.setFromSpherical(sph);
+        this.camera.position.copy(this.controls.target).add(offset);
+        this.controls.update();
+      } else if (chordMode === 'pan') {
         this.panCameraByPixels(-dx, -dy);
       } else if (chordMode === 'zoom') {
         const factor = Math.exp(dy * 0.008);
@@ -874,6 +905,7 @@ export class AmigurumiViewportComponent implements AfterViewInit {
     };
 
     const onPointerUp = () => {
+      pendingShiftPan = null;
       if (chordMode !== 'none') {
         chordMode = 'none';
         if (this.controls && !this.isDraggingGizmo && !this.modalTransform()) {
