@@ -35,6 +35,12 @@ const NAMED_COLORS: Record<string, string> = {
   blue: '#5d84b3',
   navy: '#2c3554',
   purple: '#7a639c',
+  lightpurple: '#b89ad4',
+  darkpurple: '#5b3c7d',
+  lavender: '#c7b2e0',
+  lilac: '#c7b2e0',
+  mint: '#9fd4be',
+  coral: '#e07a68',
   indigo: '#2c2a3e',
 };
 
@@ -223,11 +229,12 @@ export class AmigurumiParserService {
       return this.buildHeaderMeta(gluedMatch[1].trim(), colorIdx);
     }
 
-    // Explicit markdown header: # BODY (make 2, fuzzy, color: #fff)
-    const mdMatch = cleanLine.match(/^#{1,3}\s+(.+)$/);
+    // Explicit markdown header: # BODY (make 2, fuzzy, color: #fff) — ignore numeric captions like "#13"
+    const mdMatch = cleanLine.match(/^#{1,3}\s+([a-zA-Z].+)$/);
     let candidate: string | null = mdMatch ? mdMatch[1].trim() : null;
 
-    // Bold header: **BODY**, ALL CAPS header, or Title Case header ending with ":" (e.g. "Head:", "Ears 2x:", "Hat brim:")
+    // Bold header: **BODY**, ALL CAPS header, Title Case header ending with ":",
+    // OR crochet part header with "(make ...)" / "(using ... yarn)" like "Small plates (make 4 total...)"
     if (!candidate) {
       const boldMatch = cleanLine.match(/^\*\*(.+?)\*\*$/);
       if (boldMatch && !this.looksLikeInstructionLine(boldMatch[1])) {
@@ -239,12 +246,22 @@ export class AmigurumiParserService {
         candidate = cleanLine.replace(/:$/, '').trim();
       } else if (
         !this.looksLikeInstructionLine(cleanLine) &&
-        !/^(?:note|tip|subscribe|use|change|fasten|stuff|sew|insert|finish|put|continue|in the|wrap|flatten)\b/i.test(
+        !/^(?:note|tip|subscribe|use|change|fasten|stuff|sew|insert|finish|put|continue|in the|wrap|flatten|pic\.?|stop|do not|position|using|when|making)\b/i.test(
           cleanLine,
         ) &&
         /^[A-Z][a-zA-Z0-9\s/&()-]{1,30}:$/.test(cleanLine)
       ) {
         candidate = cleanLine.replace(/:$/, '').trim();
+      } else if (
+        !this.looksLikeInstructionLine(cleanLine) &&
+        !/^(?:note|tip|subscribe|use|change|fasten|stuff|sew|insert|finish|put|continue|in the|wrap|flatten|pic\.?|stop|do not|position|using|when|making)\b/i.test(
+          cleanLine,
+        ) &&
+        /^[A-Z][a-zA-Z\s]{1,34}\((?:make\s+(?:\d+|one|two|three|four)|using\s+[^)]+yarn)[^)]*\)$/i.test(
+          cleanLine,
+        )
+      ) {
+        candidate = cleanLine;
       }
     }
 
@@ -319,9 +336,9 @@ export class AmigurumiParserService {
         continue;
       }
 
-      // Skip purely descriptive notes, assembly prose, and blog newsletter/ad banners
+      // Skip purely descriptive notes, assembly prose, picture captions, and blog newsletter/ad banners
       if (
-        /^(?:fasten|stuff|sew|weave in|insert|note:|finish|put |subscribe|get updates|we use your|first make|in the next|continue to|wrap yarn|flatten|or use|cut )/i.test(
+        /^(?:fasten|stuff|sew|weave in|insert|note:|finish|put |subscribe|get updates|we use your|first make|in the next|continue to|wrap yarn|flatten|or use|cut |pic\.?\s*#|#\d+|stop |do not |position |using your|when you|making the\b)/i.test(
           rawLine,
         )
       ) {
@@ -428,8 +445,26 @@ export class AmigurumiParserService {
     color: string,
     isFoundation: boolean,
   ): ParsedRound {
-    // Strip parenthetical note at end if it's not a stitch count
-    let work = body.replace(/\*[^*]*\*/g, '').trim();
+    // Convert asterisk repeat notation "*sc 6, dec* rep 2 times" -> "(sc 6, dec) repeat 2 times"
+    // BEFORE stripping any other stray asterisks!
+    let work = body
+      .replace(/\*([^*]+)\*\s*(?:rep(?:eat)?\s*(\d+)\s*times?|x\s*(\d+))/gi, (_, inner, n1, n2) => {
+        return `(${inner.trim()}) x ${n1 || n2}`;
+      })
+      .replace(/\*[^*]*\*/g, '')
+      .trim();
+
+    // Strip trailing prose parenthetical notes like "(see pics. #3 & #4)", "(you can use...)", "(8 rounds total...)"
+    // while keeping stitch counts like "(22 sts)" or "(18)"!
+    while (true) {
+      const trailingParen = work.match(/\(([^()]*)\)\s*\.?$/);
+      if (!trailingParen) break;
+      const inside = trailingParen[1].trim();
+      if (/^\d+\s*(?:sc|hdc|dc|tr|sts?|stitches?)?$/i.test(inside)) {
+        break;
+      }
+      work = work.slice(0, trailingParen.index).trim();
+    }
 
     // Extract expected stitch count at the end: "– 15 sc", "- 15", "(15)", "(15 sts)"
     let expectedCount: number | undefined;
@@ -443,6 +478,21 @@ export class AmigurumiParserService {
         expectedCount = parseInt(parenCountMatch[1], 10);
         work = work.slice(0, parenCountMatch.index).trim();
       }
+    }
+
+    // Special case: "ch 2, starting in the 2nd ch from hook, sc 4" (ch-2 magic-ring start)
+    const ch2StartMatch = work.match(
+      /^ch\s+2\s*,\s*starting\s+in\s+(?:the\s+)?(?:2nd|second)\s+ch\s+from\s+hook\s*,\s*(?:(\d+)\s*(sc|hdc|dc)|(sc|hdc|dc)\s+(\d+))$/i,
+    );
+    if (ch2StartMatch) {
+      const count = parseInt(ch2StartMatch[1] || ch2StartMatch[4], 10);
+      const kind = this.normalizeStitchKind(ch2StartMatch[2] || ch2StartMatch[3]);
+      const stitches = Array.from({ length: count }, () => ({
+        kind,
+        loop: 'both' as LoopModifier,
+        color,
+      }));
+      return this.makeRound(roundNumber, rawLine, mode, stitches, expectedCount, color, isFoundation);
     }
 
     // Detect round-wide BLO / FLO modifier
@@ -791,9 +841,11 @@ export class AmigurumiParserService {
     const hexMatch = text.match(/#[0-9a-fA-F]{6}\b|#[0-9a-fA-F]{3}\b/);
     if (hexMatch) return hexMatch[0].toLowerCase();
 
-    const namedMatch = text.match(/\bcolor\s*:\s*([a-zA-Z]+)/i);
+    const namedMatch =
+      text.match(/\bcolor\s*:\s*([a-zA-Z\s]+?)(?:[,)\]]|$)/i) ??
+      text.match(/\busing\s+([a-zA-Z\s]+?)\s+yarn\b/i);
     if (namedMatch) {
-      const key = namedMatch[1].toLowerCase();
+      const key = namedMatch[1].trim().toLowerCase().replace(/\s+/g, '');
       if (NAMED_COLORS[key]) return NAMED_COLORS[key];
     }
     return null;

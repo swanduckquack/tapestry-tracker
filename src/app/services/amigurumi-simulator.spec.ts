@@ -204,4 +204,41 @@ describe('AmigurumiParserService & AmigurumiPhysicsService', () => {
     const maxAbsZ = curvedBrim.nodes.reduce((m, n) => Math.max(m, Math.abs(n.z)), 0);
     expect(maxAbsZ).toBeGreaterThan(2);
   });
+
+  it('parses raw Stegosaurus blog pattern with asterisk repeats, ch 2 starts, and trailing notes cleanly', () => {
+    const stego = `Body starting with the tail (using light purple yarn)
+R1: ch 2, starting in the 2nd ch from hook, sc 4 (4 sts) (you can use the magic circle if you prefer)
+R2: inc, sc 2, inc (6 sts)
+R9: sc 2, inc, sc 1, inc, sc 7, *inc, sc 2* rep 2 times (22 sts)
+Making the Body
+R16-23: sc in all 46 sts (8 rounds total at 46 sts each) (see first two images in pic. #2)
+Pic. #2
+R26: *sc 6, dec* rep 2 times, sc 12, dec, sc 6, dec (34 sts)
+Making the Head
+R31: *sc 1, inc* rep 6 times (18 sts)
+R38: *dec* rep 6 times, sc 18 (24 sts) (the 6 dec sts need to be centered)
+Small plates (make 4 total. Make two in dark purple and two in light purple)
+R1: ch 2, starting in the 2nd ch from hook, sc 4 (4 sts)
+R2: *sc 1, inc* rep 2 times (6 sts)
+#13
+Large plate (make one using light purple yarn)
+R1: ch 2, starting in the 2nd ch from hook, sc 4 (4 sts)
+R2: *sc 1, inc* rep 2 times (6 sts)
+Legs (make 4 using light purple yarn)
+R1: ch 2, starting in the 2nd ch from hook, sc 6 (6 sts)
+R2: *inc* rep 6 times (12 sts)
+R3: in BLO sc in all 12 sts (12 sts) (this is the only round we will crochet in the BLO)`;
+
+    const parsed = parser.parsePattern(stego);
+    expect(parsed.warnings).toEqual([]);
+    expect(parsed.parts).toHaveLength(4);
+    expect(parsed.parts[0].name).toBe('Body starting with the tail');
+    expect(parsed.parts[0].defaultColor).toBe('#b89ad4');
+    expect(parsed.parts[1].name).toBe('Small plates');
+    expect(parsed.parts[1].quantity).toBe(4);
+    expect(parsed.parts[2].name).toBe('Large plate');
+    expect(parsed.parts[3].name).toBe('Legs');
+    expect(parsed.parts[3].quantity).toBe(4);
+    expect(parsed.parts[3].rounds[2].stitches[0].loop).toBe('blo');
+  });
 });
