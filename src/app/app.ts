@@ -54,7 +54,7 @@ import { VoiceControlService } from './services/voice-control.service';
       <app-topbar
         [appMode]="appMode()"
         (appModeChanged)="appMode.set($event)"
-        (importClicked)="showImport.set(true)"
+        (importClicked)="onTopbarImport()"
         (legendClicked)="showLegend.set(true)"
         (authClicked)="showAuth.set(true)"
         (sessionsClicked)="showSessions.set(true)"
@@ -75,7 +75,7 @@ import { VoiceControlService } from './services/voice-control.service';
       <main class="workspace">
         @if (appMode() === 'amigurumi') {
           @defer {
-            <app-amigurumi-studio />
+            <app-amigurumi-studio [openImportSeq]="amigurumiImportSeq()" />
           } @placeholder {
             <div class="empty-state">
               <div class="empty-card">
@@ -488,6 +488,7 @@ export class App {
   private readonly destroyRef = inject(DestroyRef);
 
   readonly appMode = signal<'tapestry' | 'amigurumi'>('amigurumi');
+  readonly amigurumiImportSeq = signal(0);
   readonly showImport = signal(false);
   readonly showLegend = signal(false);
   readonly showAuth = signal(false);
@@ -561,6 +562,14 @@ export class App {
         }
       }
     });
+  }
+
+  onTopbarImport(): void {
+    if (this.appMode() === 'amigurumi') {
+      this.amigurumiImportSeq.update((n) => n + 1);
+    } else {
+      this.showImport.set(true);
+    }
   }
 
   loadSample(): void {

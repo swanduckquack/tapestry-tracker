@@ -4,6 +4,7 @@ import {
   computed,
   effect,
   inject,
+  input,
   signal,
 } from '@angular/core';
 import {
@@ -28,6 +29,10 @@ import { AMIGURUMI_PRESETS } from '../../services/amigurumi-presets';
 import { AmigurumiScalerService } from '../../services/amigurumi-scaler.service';
 import { CameraCommandType, VoiceControlService } from '../../services/voice-control.service';
 import {
+  AmigurumiImportModalComponent,
+  ImportedAmigurumiPattern,
+} from './amigurumi-import-modal.component';
+import {
   AmigurumiViewportComponent,
   PartTrackProgress,
 } from './amigurumi-viewport.component';
@@ -35,6 +40,13 @@ import {
 const STORAGE_KEY = 'amigurumi-studio-progress-v1';
 const STATE_STORAGE_KEY = 'amigurumi-studio-state-v1';
 const ASSEMBLY_STORAGE_KEY = 'amigurumi-studio-assembly-v1';
+const PATTERNS_STORAGE_KEY = 'amigurumi-studio-patterns-v1';
+
+interface SavedCustomPattern {
+  id: string;
+  name: string;
+  patternText: string;
+}
 
 interface SavedStudioState {
   activePresetId: string;
@@ -59,7 +71,7 @@ type SidebarTab = 'assemble' | 'track' | 'pattern';
   host: {
     '(window:keydown)': 'onKeyDown($event)',
   },
-  imports: [AmigurumiViewportComponent],
+  imports: [AmigurumiViewportComponent, AmigurumiImportModalComponent],
   template: `
     <div class="studio-layout">
       <section class="stage-pane">
@@ -244,21 +256,48 @@ type SidebarTab = 'assemble' | 'track' | 'pattern';
         <div class="preset-bar">
           <select
             class="preset-select"
-            aria-label="Select example amigurumi pattern"
+            aria-label="Select amigurumi pattern"
             [value]="activePresetId()"
             (change)="loadPreset($any($event.target).value)"
           >
-            @for (preset of presets; track preset.id) {
-              <option [value]="preset.id">{{ preset.name }}</option>
+            @if (savedPatterns().length > 0) {
+              <optgroup label="My Imported Patterns">
+                @for (sp of savedPatterns(); track sp.id) {
+                  <option [value]="sp.id">{{ sp.name }}</option>
+                }
+              </optgroup>
             }
+            <optgroup label="Built-in Examples">
+              @for (preset of presets; track preset.id) {
+                <option [value]="preset.id">{{ preset.name }}</option>
+              }
+            </optgroup>
             @if (activePresetId() === 'custom') {
-              <option value="custom">Custom Pattern</option>
+              <option value="custom">Unsaved Custom</option>
             }
           </select>
 
-          @if (activePreset()?.sourceUrl; as url) {
+          <button
+            type="button"
+            class="source-chip"
+            (click)="showImportModal.set(true)"
+            title="Import a new amigurumi pattern (Paste, PDF, or TXT)"
+          >
+            + Import
+          </button>
+
+          @if (isSavedCustomActive()) {
+            <button
+              type="button"
+              class="mini-btn danger"
+              (click)="deleteActiveCustomPattern()"
+              title="Delete this imported pattern"
+            >
+              ✕
+            </button>
+          } @else if (activePreset()?.sourceUrl; as url) {
             <a class="source-chip" [href]="url" target="_blank" rel="noopener noreferrer" title="Open original pattern">
-              Pattern ↗
+              ↗
             </a>
           }
         </div>
@@ -780,6 +819,13 @@ type SidebarTab = 'assemble' | 'track' | 'pattern';
         }
       </aside>
     </div>
+
+    @if (showImportModal()) {
+      <app-amigurumi-import-modal
+        (closed)="showImportModal.set(false)"
+        (imported)="onPatternImported($event)"
+      />
+    }
   `,
   styles: `
     :host {
@@ -1469,9 +1515,15 @@ export class AmigurumiStudioComponent {
   readonly voice = inject(VoiceControlService);
   private lastVoiceSeq = this.voice.lastCommand()?.seq ?? 0;
 
+  readonly openImportSeq = input<number>(0);
+  private lastImportSeq = 0;
+
   readonly Math = Math;
   readonly presets = AMIGURUMI_PRESETS;
   readonly scaleQuickValues = [0.5, 0.75, 1, 1.25, 1.5];
+
+  readonly savedPatterns = signal<SavedCustomPattern[]>(this.loadSavedPatterns());
+  readonly showImportModal = signal<boolean>(false);
 
   private readonly savedState = this.loadSavedState();
 
@@ -1510,6 +1562,10 @@ export class AmigurumiStudioComponent {
 
   readonly activePreset = computed(
     () => this.presets.find((p) => p.id === this.activePresetId()) ?? null,
+  );
+
+  readonly isSavedCustomActive = computed(() =>
+    this.savedPatterns().some((p) => p.id === this.activePresetId()),
   );
 
   readonly rawParsed = computed(() => this.parser.parsePattern(this.patternText()));
@@ -1697,6 +1753,25 @@ export class AmigurumiStudioComponent {
       }
     });
 
+    // React to topbar "+" Import button clicks
+    effect(() => {
+      const seq = this.openImportSeq();
+      if (seq > 0 && seq !== this.lastImportSeq) {
+        this.lastImportSeq = seq;
+        this.showImportModal.set(true);
+      }
+    });
+
+    // Persist saved custom patterns library
+    effect(() => {
+      const list = this.savedPatterns();
+      try {
+        localStorage.setItem(PATTERNS_STORAGE_KEY, JSON.stringify(list));
+      } catch {
+        // Ignore storage quota errors
+      }
+    });
+
     // React to hands-free voice commands
     effect(() => {
       const cmd = this.voice.lastCommand();
@@ -1717,18 +1792,40 @@ export class AmigurumiStudioComponent {
   }
 
   loadPreset(presetId: string): void {
+    const custom = this.savedPatterns().find((p) => p.id === presetId);
     const preset = this.presets.find((p) => p.id === presetId);
-    if (!preset) return;
-    this.activePresetId.set(preset.id);
-    this.patternText.set(preset.patternText);
+    const patternText = custom?.patternText ?? preset?.patternText;
+    if (!patternText) return;
+
+    this.activePresetId.set(presetId);
+    this.patternText.set(patternText);
     this.patternScale.set(1);
     this.lengthScale.set(1);
     this.colorOverrides.set({});
     this.yarnStyleOverrides.set({});
-    const first = this.parser.parsePattern(preset.patternText).parts[0];
+    const first = this.parser.parsePattern(patternText).parts[0];
     this.selectedPartId.set(first ? first.id : null);
     this.selectedAssembly.set(null);
     this.syncAssemblyWithGraphs(true);
+  }
+
+  onPatternImported(ev: ImportedAmigurumiPattern): void {
+    const id = `saved-${Date.now()}`;
+    const entry: SavedCustomPattern = {
+      id,
+      name: ev.name,
+      patternText: ev.patternText,
+    };
+    this.savedPatterns.update((list) => [entry, ...list]);
+    this.showImportModal.set(false);
+    this.loadPreset(id);
+  }
+
+  deleteActiveCustomPattern(): void {
+    const curId = this.activePresetId();
+    if (!this.isSavedCustomActive()) return;
+    this.savedPatterns.update((list) => list.filter((p) => p.id !== curId));
+    this.loadPreset(AMIGURUMI_PRESETS[0].id);
   }
 
   setAssemblyMode(enabled: boolean): void {
@@ -2255,7 +2352,8 @@ export class AmigurumiStudioComponent {
       if (!parsed || typeof parsed !== 'object') return null;
       const validPreset =
         parsed.activePresetId === 'custom' ||
-        this.presets.some((p) => p.id === parsed.activePresetId);
+        this.presets.some((p) => p.id === parsed.activePresetId) ||
+        this.savedPatterns().some((p) => p.id === parsed.activePresetId);
       return {
         activePresetId: validPreset && parsed.activePresetId ? parsed.activePresetId : AMIGURUMI_PRESETS[0].id,
         customPatternText: typeof parsed.customPatternText === 'string' ? parsed.customPatternText : undefined,
@@ -2288,10 +2386,23 @@ export class AmigurumiStudioComponent {
     }
   }
 
+  private loadSavedPatterns(): SavedCustomPattern[] {
+    try {
+      const raw = localStorage.getItem(PATTERNS_STORAGE_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+
   private resolveInitialPatternText(state: SavedStudioState | null): string {
     if (state?.activePresetId === 'custom' && state.customPatternText) {
       return state.customPatternText;
     }
+    const saved = this.savedPatterns().find((p) => p.id === state?.activePresetId);
+    if (saved) return saved.patternText;
     const preset = this.presets.find((p) => p.id === state?.activePresetId) ?? AMIGURUMI_PRESETS[0];
     return preset.patternText;
   }
