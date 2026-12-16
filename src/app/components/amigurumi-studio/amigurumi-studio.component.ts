@@ -221,10 +221,13 @@ type SidebarTab = 'assemble' | 'track' | 'pattern';
             [assemblyTransforms]="assemblyTransforms()"
             [assemblyProps]="assemblyProps()"
             [selectedAssembly]="selectedAssembly()"
+            [selectedAssemblies]="selectedAssemblies()"
             [gizmoMode]="gizmoMode()"
             [axisLock]="axisLock()"
+            [mirrorPairs]="mirrorPairs()"
+            [modalAction]="modalAction()"
             (partClicked)="selectPart($event)"
-            (assemblySelected)="selectedAssembly.set($event)"
+            (assemblySelected)="onViewportSelection($event)"
             (assemblyTransformChanged)="onGizmoTransformChanged($event)"
             (propTransformChanged)="onGizmoPropChanged($event)"
           />
@@ -393,11 +396,23 @@ type SidebarTab = 'assemble' | 'track' | 'pattern';
               </div>
             </div>
 
-            @if (selectedTransform(); as tr) {
+            @if (selectedAssemblies().length > 1) {
+              <div class="hero-card">
+                <div class="hero-top">
+                  <span class="hero-part-name">{{ selectedAssemblies().length }} pieces selected</span>
+                  <button type="button" class="mini-btn" (click)="clearAssemblySelection()">
+                    Clear
+                  </button>
+                </div>
+                <div class="syntax-hint">
+                  Press <code>G</code> to grab & move together, <code>R</code> to rotate around center, <code>X/Y/Z</code> to lock axis, <code>Shift+Click</code> to add/remove.
+                </div>
+              </div>
+            } @else if (selectedTransform(); as tr) {
               <div class="hero-card">
                 <div class="hero-top">
                   <span class="hero-part-name">{{ tr.label }}</span>
-                  <button type="button" class="mini-btn" (click)="selectedAssembly.set(null)">
+                  <button type="button" class="mini-btn" (click)="clearAssemblySelection()">
                     Done
                   </button>
                 </div>
@@ -485,8 +500,8 @@ type SidebarTab = 'assemble' | 'track' | 'pattern';
               @for (tr of assemblyTransforms(); track tr.instanceId) {
                 <div
                   class="part-card"
-                  [class.active]="selectedAssembly()?.kind === 'part' && selectedAssembly()?.id === tr.instanceId"
-                  (click)="selectedAssembly.set({ kind: 'part', id: tr.instanceId })"
+                  [class.active]="isAssemblySelected('part', tr.instanceId)"
+                  (click)="selectAssemblyItem({ kind: 'part', id: tr.instanceId }, $event.shiftKey)"
                 >
                   <span class="swatch-dot" [style.background]="getPartColorByPartId(tr.partId)"></span>
                   <div class="part-meta">
@@ -505,8 +520,8 @@ type SidebarTab = 'assemble' | 'track' | 'pattern';
               @for (pr of assemblyProps(); track pr.id) {
                 <div
                   class="part-card"
-                  [class.active]="selectedAssembly()?.kind === 'prop' && selectedAssembly()?.id === pr.id"
-                  (click)="selectedAssembly.set({ kind: 'prop', id: pr.id })"
+                  [class.active]="isAssemblySelected('prop', pr.id)"
+                  (click)="selectAssemblyItem({ kind: 'prop', id: pr.id }, $event.shiftKey)"
                 >
                   <input
                     type="color"
@@ -1538,7 +1553,11 @@ export class AmigurumiStudioComponent {
   readonly gizmoMode = signal<GizmoMode>('translate');
   readonly axisLock = signal<'all' | 'x' | 'y' | 'z' | 'yz' | 'xz' | 'xy'>('all');
   readonly mirrorPairs = signal<boolean>(true);
-  readonly selectedAssembly = signal<AssemblySelection | null>(null);
+  readonly selectedAssemblies = signal<AssemblySelection[]>([]);
+  readonly selectedAssembly = computed<AssemblySelection | null>(() => {
+    const list = this.selectedAssemblies();
+    return list.length > 0 ? list[list.length - 1] : null;
+  });
   readonly assemblyTransforms = signal<AssemblyTransform[]>([]);
   readonly assemblyProps = signal<AssemblyProp[]>([]);
   readonly selectedPartId = signal<string | null>(this.savedState?.selectedPartId ?? null);
@@ -1554,7 +1573,9 @@ export class AmigurumiStudioComponent {
   readonly progressMap = signal<Record<string, PartTrackProgress>>(this.loadSavedProgress());
   readonly undoStack = signal<{ partId: string; completedRounds: number; stitchInRound: number }[]>([]);
   readonly cameraCommand = signal<{ action: CameraCommandType | 'back' | 'left'; seq: number } | null>(null);
+  readonly modalAction = signal<{ action: 'grab' | 'rotate' | 'confirm' | 'cancel'; seq: number } | null>(null);
   private camCmdSeq = 0;
+  private modalActionSeq = 0;
 
   readonly isScaled = computed(
     () => Math.abs(this.patternScale() - 1) >= 0.01 || Math.abs(this.lengthScale() - 1) >= 0.01,
@@ -1805,7 +1826,7 @@ export class AmigurumiStudioComponent {
     this.yarnStyleOverrides.set({});
     const first = this.parser.parsePattern(patternText).parts[0];
     this.selectedPartId.set(first ? first.id : null);
-    this.selectedAssembly.set(null);
+    this.clearAssemblySelection();
     this.syncAssemblyWithGraphs(true);
   }
 
@@ -1828,11 +1849,53 @@ export class AmigurumiStudioComponent {
     this.loadPreset(AMIGURUMI_PRESETS[0].id);
   }
 
+  onViewportSelection(ev: { selection: AssemblySelection | null; additive: boolean }): void {
+    if (!ev.selection) {
+      this.clearAssemblySelection();
+      return;
+    }
+    this.selectAssemblyItem(ev.selection, ev.additive);
+  }
+
+  selectAssemblyItem(item: AssemblySelection, additive: boolean): void {
+    if (!additive) {
+      this.selectedAssemblies.set([item]);
+      return;
+    }
+    this.selectedAssemblies.update((list) => {
+      const exists = list.some((s) => s.kind === item.kind && s.id === item.id);
+      if (exists) {
+        return list.filter((s) => !(s.kind === item.kind && s.id === item.id));
+      }
+      return [...list, item];
+    });
+  }
+
+  isAssemblySelected(kind: 'part' | 'prop', id: string): boolean {
+    return this.selectedAssemblies().some((s) => s.kind === kind && s.id === id);
+  }
+
+  clearAssemblySelection(): void {
+    this.selectedAssemblies.set([]);
+  }
+
+  selectAllAssembly(): void {
+    const all: AssemblySelection[] = [
+      ...this.assemblyTransforms()
+        .filter((t) => t.visible)
+        .map((t) => ({ kind: 'part' as const, id: t.instanceId })),
+      ...this.assemblyProps()
+        .filter((p) => p.visible)
+        .map((p) => ({ kind: 'prop' as const, id: p.id })),
+    ];
+    this.selectedAssemblies.set(all);
+  }
+
   setAssemblyMode(enabled: boolean): void {
     this.assemblyMode.set(enabled);
     this.activeTab.set(enabled ? 'assemble' : 'track');
     if (!enabled) {
-      this.selectedAssembly.set(null);
+      this.clearAssemblySelection();
     }
   }
 
@@ -1843,12 +1906,12 @@ export class AmigurumiStudioComponent {
     );
     this.assemblyTransforms.set(transforms);
     this.assemblyProps.set(props);
-    this.selectedAssembly.set(null);
+    this.clearAssemblySelection();
   }
 
   runExplode(): void {
     this.assemblyTransforms.set(this.assemblySvc.buildExplodedLayout(this.simulatedGraphs()));
-    this.selectedAssembly.set(null);
+    this.clearAssemblySelection();
   }
 
   onGizmoTransformChanged(ev: {
@@ -1950,14 +2013,14 @@ export class AmigurumiStudioComponent {
         ? { id, kind: 'eye', label: 'Safety Eye', x: 0, y: 12, z: 6, radius: 0.7, color: '#171618', visible: true }
         : { id, kind: 'pompom', label: 'Pom Pom', x: 0, y: 20, z: 0, radius: 1.6, color: '#e6c667', visible: true };
     this.assemblyProps.update((list) => [...list, prop]);
-    this.selectedAssembly.set({ kind: 'prop', id });
+    this.selectedAssemblies.set([{ kind: 'prop', id }]);
   }
 
   removeProp(propId: string): void {
     this.assemblyProps.update((list) => list.filter((p) => p.id !== propId));
-    if (this.selectedAssembly()?.id === propId) {
-      this.selectedAssembly.set(null);
-    }
+    this.selectedAssemblies.update((list) =>
+      list.filter((s) => !(s.kind === 'prop' && s.id === propId)),
+    );
   }
 
   getPartColorByPartId(partId: string): string {
@@ -2251,22 +2314,43 @@ export class AmigurumiStudioComponent {
     }
 
     if (this.assemblyMode()) {
-      // Alt+G: reset selected piece position; Alt+R: reset rotation
+      // A = Select All; Alt+A = Deselect All
+      if (key === 'a') {
+        event.preventDefault();
+        if (event.altKey) {
+          this.clearAssemblySelection();
+        } else {
+          this.selectAllAssembly();
+        }
+        return;
+      }
+
+      // Alt+G: reset selected pieces position; Alt+R: reset rotation
       if (event.altKey && key === 'g') {
         event.preventDefault();
-        if (this.selectedTransform()) {
-          this.updateSelectedTransform('x', 0);
-          this.updateSelectedTransform('y', 0);
-          this.updateSelectedTransform('z', 0);
+        const ids = new Set(
+          this.selectedAssemblies()
+            .filter((s) => s.kind === 'part')
+            .map((s) => s.id),
+        );
+        if (ids.size > 0) {
+          this.assemblyTransforms.update((list) =>
+            list.map((t) => (ids.has(t.instanceId) ? { ...t, x: 0, y: 0, z: 0 } : t)),
+          );
         }
         return;
       }
       if (event.altKey && key === 'r') {
         event.preventDefault();
-        if (this.selectedTransform()) {
-          this.updateSelectedTransform('rx', 0);
-          this.updateSelectedTransform('ry', 0);
-          this.updateSelectedTransform('rz', 0);
+        const ids = new Set(
+          this.selectedAssemblies()
+            .filter((s) => s.kind === 'part')
+            .map((s) => s.id),
+        );
+        if (ids.size > 0) {
+          this.assemblyTransforms.update((list) =>
+            list.map((t) => (ids.has(t.instanceId) ? { ...t, rx: 0, ry: 0, rz: 0 } : t)),
+          );
         }
         return;
       }
@@ -2278,23 +2362,40 @@ export class AmigurumiStudioComponent {
         return;
       }
       if (key === 'h') {
-        const sel = this.selectedAssembly();
-        if (sel) {
+        const sels = this.selectedAssemblies();
+        if (sels.length > 0) {
           event.preventDefault();
-          if (sel.kind === 'part') this.toggleTransformVisible(sel.id);
-          else this.togglePropVisible(sel.id);
-          this.selectedAssembly.set(null);
+          for (const sel of sels) {
+            if (sel.kind === 'part') this.toggleTransformVisible(sel.id);
+            else this.togglePropVisible(sel.id);
+          }
+          this.clearAssemblySelection();
         }
         return;
       }
 
-      // G = Grab/Move, R = Rotate
+      // G = Modal Grab (follows mouse, click confirm, right-click/Esc cancel)
+      // R = Modal Rotate (rotates with mouse, click confirm, right-click/Esc cancel)
       if (key === 'g') {
+        event.preventDefault();
         this.gizmoMode.set('translate');
         this.axisLock.set('all');
+        if (this.selectedAssemblies().length > 0) {
+          this.modalActionSeq++;
+          this.modalAction.set({ action: 'grab', seq: this.modalActionSeq });
+        }
       } else if (key === 'r') {
+        event.preventDefault();
         this.gizmoMode.set('rotate');
         this.axisLock.set('all');
+        if (this.selectedAssemblies().length > 0) {
+          this.modalActionSeq++;
+          this.modalAction.set({ action: 'rotate', seq: this.modalActionSeq });
+        }
+      } else if (key === 'enter') {
+        event.preventDefault();
+        this.modalActionSeq++;
+        this.modalAction.set({ action: 'confirm', seq: this.modalActionSeq });
       } else if (key === 'x' || key === 'y' || key === 'z') {
         // Blender axis lock (X/Y/Z) or plane lock (Shift+X/Y/Z)
         const desired = event.shiftKey
@@ -2307,7 +2408,9 @@ export class AmigurumiStudioComponent {
         this.axisLock.set(this.axisLock() === desired ? 'all' : desired);
       } else if (event.key === 'Escape') {
         this.axisLock.set('all');
-        this.selectedAssembly.set(null);
+        this.modalActionSeq++;
+        this.modalAction.set({ action: 'cancel', seq: this.modalActionSeq });
+        this.clearAssemblySelection();
       }
       return;
     }

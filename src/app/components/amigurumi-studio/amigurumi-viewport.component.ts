@@ -37,6 +37,19 @@ export interface PartTrackProgress {
     <div class="viewport-wrap">
       <div #canvasHost class="canvas-host"></div>
 
+      @if (modalTransform(); as mt) {
+        <div class="modal-hud">
+          <strong>{{ mt.mode === 'translate' ? 'GRAB' : 'ROTATE' }}</strong>
+          @if (mt.items.length > 1) {
+            <span class="axis-tag">{{ mt.items.length }} pcs</span>
+          }
+          @if (axisLock() !== 'all') {
+            <span class="axis-tag">{{ axisLock().toUpperCase() }}</span>
+          }
+          <span>Move mouse · X/Y/Z axis · Click confirm · Right-click / Esc cancel</span>
+        </div>
+      }
+
       <div class="viewport-controls" role="group" aria-label="3D Camera controls">
         <div class="vp-group">
           <button
@@ -159,6 +172,41 @@ export interface PartTrackProgress {
       color: #e6b47c;
     }
 
+    .modal-hud {
+      position: absolute;
+      top: 12px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: rgba(20, 18, 16, 0.92);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(201, 138, 91, 0.65);
+      border-radius: 999px;
+      padding: 6px 14px;
+      font-size: 0.74rem;
+      color: #f2ede7;
+      z-index: 10;
+      pointer-events: none;
+      white-space: nowrap;
+    }
+
+    .modal-hud strong {
+      color: #e6b47c;
+      letter-spacing: 0.04em;
+    }
+
+    .axis-tag {
+      background: rgba(201, 138, 91, 0.22);
+      border: 1px solid rgba(201, 138, 91, 0.5);
+      border-radius: 4px;
+      padding: 1px 6px;
+      font-family: ui-monospace, monospace;
+      font-weight: 700;
+      color: #ffd18c;
+    }
+
     .viewport-hint {
       position: absolute;
       bottom: 14px;
@@ -184,11 +232,29 @@ export class AmigurumiViewportComponent implements AfterViewInit {
   readonly assemblyTransforms = input<AssemblyTransform[]>([]);
   readonly assemblyProps = input<AssemblyProp[]>([]);
   readonly selectedAssembly = input<AssemblySelection | null>(null);
+  readonly selectedAssemblies = input<AssemblySelection[]>([]);
   readonly gizmoMode = input<GizmoMode>('translate');
   readonly axisLock = input<'all' | 'x' | 'y' | 'z' | 'yz' | 'xz' | 'xy'>('all');
+  readonly mirrorPairs = input<boolean>(true);
+  readonly modalAction = input<{ action: 'grab' | 'rotate' | 'confirm' | 'cancel'; seq: number } | null>(null);
   readonly trackpadMode = signal<boolean>(true);
+  readonly modalTransform = signal<{
+    mode: 'translate' | 'rotate';
+    pivot: THREE.Vector3;
+    pivotScreen: { x: number; y: number };
+    startMouse: { x: number; y: number };
+    items: {
+      obj: THREE.Object3D;
+      twinObj: THREE.Object3D | null;
+      startPos: THREE.Vector3;
+      startRot: THREE.Euler;
+      startQuat: THREE.Quaternion;
+      twinStartPos: THREE.Vector3 | null;
+      twinStartRot: THREE.Euler | null;
+    }[];
+  } | null>(null);
   readonly partClicked = output<string>();
-  readonly assemblySelected = output<AssemblySelection | null>();
+  readonly assemblySelected = output<{ selection: AssemblySelection | null; additive: boolean }>();
   readonly assemblyTransformChanged = output<{
     instanceId: string;
     x: number;
@@ -216,6 +282,8 @@ export class AmigurumiViewportComponent implements AfterViewInit {
   private animFrameId = 0;
   private lastAutoFrameKey = '';
   private lastCamCmdSeq = 0;
+  private lastModalSeq = 0;
+  private lastPointerClient = { x: 0, y: 0 };
   private sceneRadius = 10;
   private sceneCenter = new THREE.Vector3(0, 4, 0);
   private activeFocusPoint = new THREE.Vector3(0, 4, 0);
@@ -254,6 +322,7 @@ export class AmigurumiViewportComponent implements AfterViewInit {
       const transforms = this.assemblyTransforms();
       const props = this.assemblyProps();
       const sel = this.selectedAssembly();
+      const multiSel = this.selectedAssemblies();
       const gMode = this.gizmoMode();
       const lock = this.axisLock();
 
@@ -266,9 +335,24 @@ export class AmigurumiViewportComponent implements AfterViewInit {
         this.transformControls.showZ = lock === 'all' || lock.includes('z');
       }
 
-      if (!this.isDraggingGizmo) {
+      // If Blender modal Grab/Rotate is active and user presses X/Y/Z, immediately re-apply on new axis
+      if (this.modalTransform()) {
+        this.applyModalMouseDelta(this.lastPointerClient.x, this.lastPointerClient.y);
+      }
+
+      if (!this.isDraggingGizmo && !this.modalTransform()) {
         if (isAssembly) {
-          this.rebuildAssemblyScene(graphs, transforms, props, mode, ghost, tracking, progress, sel);
+          this.rebuildAssemblyScene(
+            graphs,
+            transforms,
+            props,
+            mode,
+            ghost,
+            tracking,
+            progress,
+            sel,
+            multiSel,
+          );
         } else {
           this.transformControls?.detach();
           this.assemblyObjects.clear();
@@ -287,6 +371,21 @@ export class AmigurumiViewportComponent implements AfterViewInit {
       if (!cmd || cmd.seq === this.lastCamCmdSeq) return;
       this.lastCamCmdSeq = cmd.seq;
       this.applyCameraCommand(cmd.action);
+    });
+
+    effect(() => {
+      const ma = this.modalAction();
+      if (!ma || ma.seq === this.lastModalSeq) return;
+      this.lastModalSeq = ma.seq;
+      if (ma.action === 'grab') {
+        this.startModalTransform('translate');
+      } else if (ma.action === 'rotate') {
+        this.startModalTransform('rotate');
+      } else if (ma.action === 'confirm') {
+        this.finishModalTransform(true);
+      } else if (ma.action === 'cancel') {
+        this.finishModalTransform(false);
+      }
     });
 
     this.destroyRef.onDestroy(() => {
@@ -484,6 +583,7 @@ export class AmigurumiViewportComponent implements AfterViewInit {
         this.trackingMode(),
         this.progressByPart(),
         this.selectedAssembly(),
+        this.selectedAssemblies(),
       );
     } else {
       this.rebuildScene(
@@ -699,6 +799,18 @@ export class AmigurumiViewportComponent implements AfterViewInit {
     let lastY = 0;
 
     const onPointerDown = (ev: PointerEvent) => {
+      // Blender modal Grab/Rotate: Left-click confirms, Right-click cancels!
+      if (this.modalTransform()) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (ev.button === 2) {
+          this.finishModalTransform(false);
+        } else if (ev.button === 0) {
+          this.finishModalTransform(true);
+        }
+        return;
+      }
+
       const isMiddle = ev.button === 1;
       const isAltLeft = ev.button === 0 && ev.altKey;
       if (!isMiddle && !isAltLeft) return;
@@ -718,7 +830,21 @@ export class AmigurumiViewportComponent implements AfterViewInit {
       if (this.controls) this.controls.enabled = false;
     };
 
+    const onContextMenu = (ev: MouseEvent) => {
+      if (this.modalTransform()) {
+        ev.preventDefault();
+        this.finishModalTransform(false);
+      }
+    };
+
     const onPointerMove = (ev: PointerEvent) => {
+      this.lastPointerClient = { x: ev.clientX, y: ev.clientY };
+
+      if (this.modalTransform()) {
+        this.applyModalMouseDelta(ev.clientX, ev.clientY);
+        return;
+      }
+
       if (chordMode === 'none' || !this.camera || !this.controls) return;
       const dx = ev.clientX - lastX;
       const dy = ev.clientY - lastY;
@@ -740,7 +866,7 @@ export class AmigurumiViewportComponent implements AfterViewInit {
     const onPointerUp = () => {
       if (chordMode !== 'none') {
         chordMode = 'none';
-        if (this.controls && !this.isDraggingGizmo) {
+        if (this.controls && !this.isDraggingGizmo && !this.modalTransform()) {
           this.controls.enabled = true;
         }
       }
@@ -748,12 +874,14 @@ export class AmigurumiViewportComponent implements AfterViewInit {
 
     dom.addEventListener('wheel', onWheel, { passive: false });
     dom.addEventListener('pointerdown', onPointerDown, true);
+    dom.addEventListener('contextmenu', onContextMenu);
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
 
     this.destroyRef.onDestroy(() => {
       dom.removeEventListener('wheel', onWheel);
       dom.removeEventListener('pointerdown', onPointerDown, true);
+      dom.removeEventListener('contextmenu', onContextMenu);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
     });
@@ -825,9 +953,192 @@ export class AmigurumiViewportComponent implements AfterViewInit {
     }
   }
 
+  private startModalTransform(mode: 'translate' | 'rotate'): void {
+    if (!this.assemblyMode() || !this.camera || !this.renderer) return;
+    const selections =
+      this.selectedAssemblies().length > 0
+        ? this.selectedAssemblies()
+        : this.selectedAssembly()
+          ? [this.selectedAssembly()!]
+          : [];
+    if (selections.length === 0) return;
+
+    // If already in a modal transform, restore first before switching mode (e.g. G -> R)
+    if (this.modalTransform()) {
+      this.finishModalTransform(false);
+    }
+
+    const selectedKeySet = new Set(selections.map((s) => `${s.kind}:${s.id}`));
+    const items: NonNullable<ReturnType<typeof this.modalTransform>>['items'] = [];
+    const pivot = new THREE.Vector3();
+
+    for (const sel of selections) {
+      const obj = this.assemblyObjects.get(`${sel.kind}:${sel.id}`);
+      if (!obj) continue;
+
+      let twinObj: THREE.Object3D | null = null;
+      if (this.mirrorPairs()) {
+        if (sel.kind === 'part') {
+          const transforms = this.assemblyTransforms();
+          const tr = transforms.find((t) => t.instanceId === sel.id);
+          if (tr) {
+            const twinCopy = tr.copyIndex % 2 === 0 ? tr.copyIndex + 1 : tr.copyIndex - 1;
+            const twin = transforms.find((t) => t.partId === tr.partId && t.copyIndex === twinCopy);
+            if (twin && !selectedKeySet.has(`part:${twin.instanceId}`)) {
+              twinObj = this.assemblyObjects.get(`part:${twin.instanceId}`) ?? null;
+            }
+          }
+        } else {
+          const prop = this.assemblyProps().find((p) => p.id === sel.id);
+          if (prop?.pairId && !selectedKeySet.has(`prop:${prop.pairId}`)) {
+            twinObj = this.assemblyObjects.get(`prop:${prop.pairId}`) ?? null;
+          }
+        }
+      }
+
+      pivot.add(obj.position);
+      items.push({
+        obj,
+        twinObj,
+        startPos: obj.position.clone(),
+        startRot: obj.rotation.clone(),
+        startQuat: obj.quaternion.clone(),
+        twinStartPos: twinObj ? twinObj.position.clone() : null,
+        twinStartRot: twinObj ? twinObj.rotation.clone() : null,
+      });
+    }
+
+    if (items.length === 0) return;
+    pivot.divideScalar(items.length);
+
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    const projected = pivot.clone().project(this.camera);
+    const pivotScreen = {
+      x: rect.left + (projected.x * 0.5 + 0.5) * rect.width,
+      y: rect.top + (-projected.y * 0.5 + 0.5) * rect.height,
+    };
+
+    this.transformControls?.detach();
+    if (this.controls) this.controls.enabled = false;
+    this.cameraAnim = null;
+
+    this.modalTransform.set({
+      mode,
+      pivot,
+      pivotScreen,
+      startMouse: { ...this.lastPointerClient },
+      items,
+    });
+  }
+
+  private applyModalMouseDelta(clientX: number, clientY: number): void {
+    const mt = this.modalTransform();
+    if (!mt || !this.camera || !this.renderer) return;
+
+    const lock = this.axisLock();
+    const dx = clientX - mt.startMouse.x;
+    const dy = clientY - mt.startMouse.y;
+
+    if (mt.mode === 'translate') {
+      const dist = Math.max(2, this.camera.position.distanceTo(mt.pivot));
+      const fovRad = (this.camera.fov * Math.PI) / 180;
+      const worldPerPx =
+        (2 * dist * Math.tan(fovRad * 0.5)) / Math.max(1, this.renderer.domElement.clientHeight);
+
+      const camRight = new THREE.Vector3().setFromMatrixColumn(this.camera.matrix, 0);
+      const camUp = new THREE.Vector3().setFromMatrixColumn(this.camera.matrix, 1);
+      const delta = new THREE.Vector3()
+        .addScaledVector(camRight, dx * worldPerPx)
+        .addScaledVector(camUp, -dy * worldPerPx);
+
+      if (lock !== 'all') {
+        if (!lock.includes('x')) delta.x = 0;
+        if (!lock.includes('y')) delta.y = 0;
+        if (!lock.includes('z')) delta.z = 0;
+      }
+
+      for (const it of mt.items) {
+        it.obj.position.copy(it.startPos).add(delta);
+        if (it.twinObj) {
+          it.twinObj.position.set(-it.obj.position.x, it.obj.position.y, it.obj.position.z);
+        }
+      }
+      return;
+    }
+
+    // Modal Rotate around shared median pivot (just like Blender R on multi-select!)
+    const startAng = Math.atan2(
+      mt.startMouse.y - mt.pivotScreen.y,
+      mt.startMouse.x - mt.pivotScreen.x,
+    );
+    const curAng = Math.atan2(clientY - mt.pivotScreen.y, clientX - mt.pivotScreen.x);
+    let dAngle = -(curAng - startAng);
+    if (Math.hypot(mt.startMouse.x - mt.pivotScreen.x, mt.startMouse.y - mt.pivotScreen.y) < 8) {
+      dAngle = dx * 0.015;
+    }
+
+    const qDelta = new THREE.Quaternion();
+    if (lock === 'x') {
+      qDelta.setFromAxisAngle(new THREE.Vector3(1, 0, 0), dAngle);
+    } else if (lock === 'y') {
+      qDelta.setFromAxisAngle(new THREE.Vector3(0, 1, 0), dAngle);
+    } else if (lock === 'z') {
+      qDelta.setFromAxisAngle(new THREE.Vector3(0, 0, 1), dAngle);
+    } else {
+      const camForward = new THREE.Vector3();
+      this.camera.getWorldDirection(camForward);
+      qDelta.setFromAxisAngle(camForward.normalize(), -dAngle);
+    }
+
+    for (const it of mt.items) {
+      const rel = it.startPos.clone().sub(mt.pivot).applyQuaternion(qDelta);
+      it.obj.position.copy(mt.pivot).add(rel);
+      it.obj.quaternion.copy(qDelta).multiply(it.startQuat);
+      it.obj.rotation.setFromQuaternion(it.obj.quaternion);
+
+      if (it.twinObj) {
+        it.twinObj.position.set(-it.obj.position.x, it.obj.position.y, it.obj.position.z);
+        it.twinObj.rotation.set(it.obj.rotation.x, -it.obj.rotation.y, -it.obj.rotation.z);
+      }
+    }
+  }
+
+  private finishModalTransform(confirm: boolean): void {
+    const mt = this.modalTransform();
+    if (!mt) return;
+
+    if (!confirm) {
+      for (const it of mt.items) {
+        it.obj.position.copy(it.startPos);
+        it.obj.rotation.copy(it.startRot);
+        if (it.twinObj && it.twinStartPos && it.twinStartRot) {
+          it.twinObj.position.copy(it.twinStartPos);
+          it.twinObj.rotation.copy(it.twinStartRot);
+        }
+      }
+    }
+
+    const items = mt.items;
+    this.modalTransform.set(null);
+    if (this.controls) this.controls.enabled = true;
+    if (items.length === 1) {
+      this.transformControls?.attach(items[0].obj);
+    }
+
+    if (confirm) {
+      for (const it of items) {
+        this.emitTransformForObject(it.obj);
+      }
+    }
+  }
+
   private emitActiveGizmoTransform(): void {
     const obj = this.transformControls?.object;
     if (!obj) return;
+    this.emitTransformForObject(obj);
+  }
+
+  private emitTransformForObject(obj: THREE.Object3D): void {
     const round2 = (v: number) => Math.round(v * 100) / 100;
     if (obj.userData['assemblyInstanceId']) {
       this.assemblyTransformChanged.emit({
@@ -850,7 +1161,7 @@ export class AmigurumiViewportComponent implements AfterViewInit {
   }
 
   private handleCanvasClick(ev: PointerEvent): void {
-    if (!this.renderer || !this.camera || !this.contentGroup || this.isDraggingGizmo) return;
+    if (!this.renderer || !this.camera || !this.contentGroup || this.isDraggingGizmo || this.modalTransform()) return;
     const rect = this.renderer.domElement.getBoundingClientRect();
     this.pointerNdc.x = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
     this.pointerNdc.y = -((ev.clientY - rect.top) / rect.height) * 2 + 1;
@@ -858,27 +1169,36 @@ export class AmigurumiViewportComponent implements AfterViewInit {
     const hits = this.raycaster.intersectObjects(this.contentGroup.children, true);
 
     if (this.assemblyMode()) {
+      const additive = ev.shiftKey;
       for (const hit of hits) {
         let obj: THREE.Object3D | null = hit.object;
         while (obj) {
           if (obj.userData?.['assemblyInstanceId']) {
             this.assemblySelected.emit({
-              kind: 'part',
-              id: obj.userData['assemblyInstanceId'] as string,
+              selection: {
+                kind: 'part',
+                id: obj.userData['assemblyInstanceId'] as string,
+              },
+              additive,
             });
             return;
           }
           if (obj.userData?.['propId']) {
             this.assemblySelected.emit({
-              kind: 'prop',
-              id: obj.userData['propId'] as string,
+              selection: {
+                kind: 'prop',
+                id: obj.userData['propId'] as string,
+              },
+              additive,
             });
             return;
           }
           obj = obj.parent;
         }
       }
-      this.assemblySelected.emit(null);
+      if (!additive) {
+        this.assemblySelected.emit({ selection: null, additive: false });
+      }
       return;
     }
 
@@ -1031,6 +1351,7 @@ export class AmigurumiViewportComponent implements AfterViewInit {
     trackingMode: boolean,
     progressByPart: Record<string, PartTrackProgress>,
     selected: AssemblySelection | null,
+    multiSelected: AssemblySelection[] = [],
   ): void {
     if (!this.contentGroup) return;
     this.transformControls?.detach();
@@ -1089,10 +1410,23 @@ export class AmigurumiViewportComponent implements AfterViewInit {
       this.activeFocusRadius = Math.max(3, sphere.radius * 0.65);
     }
 
-    // Attach 3D TransformControls gizmo to selected piece or prop
-    if (selected && this.transformControls) {
-      const key = `${selected.kind}:${selected.id}`;
-      const targetObj = this.assemblyObjects.get(key);
+    // Highlight multi-selected items with subtle warm selection box helpers
+    const activeList =
+      multiSelected.length > 0 ? multiSelected : selected ? [selected] : [];
+    if (activeList.length > 1) {
+      for (const item of activeList) {
+        const obj = this.assemblyObjects.get(`${item.kind}:${item.id}`);
+        if (obj) {
+          const helper = new THREE.BoxHelper(obj, 0xe6a15c);
+          this.contentGroup.add(helper);
+        }
+      }
+    }
+
+    // Attach 3D TransformControls gizmo when a single piece/prop is selected
+    if (activeList.length === 1 && this.transformControls) {
+      const only = activeList[0];
+      const targetObj = this.assemblyObjects.get(`${only.kind}:${only.id}`);
       if (targetObj) {
         this.transformControls.attach(targetObj);
       }
