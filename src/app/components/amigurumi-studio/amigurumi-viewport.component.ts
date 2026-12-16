@@ -55,6 +55,15 @@ export interface PartTrackProgress {
           <button
             type="button"
             class="vp-btn"
+            [class.accent]="isOrtho()"
+            (click)="toggleProjection()"
+            title="Toggle Orthographic / Perspective view (5)"
+          >
+            {{ isOrtho() ? 'Ortho' : 'Persp' }}
+          </button>
+          <button
+            type="button"
+            class="vp-btn"
             [class.accent]="trackpadMode()"
             (click)="trackpadMode.set(!trackpadMode())"
             title="Scroll: Zoom (recommended on Windows & mice — drag to orbit, Shift+drag or Right-drag to pan, scroll/pinch to zoom). 2F Orbit (best on macOS trackpads without scroll axis-lock)."
@@ -227,7 +236,7 @@ export class AmigurumiViewportComponent implements AfterViewInit {
   readonly trackingMode = input<boolean>(true);
   readonly progressByPart = input<Record<string, PartTrackProgress>>({});
   readonly autoFrameKey = input<string>('');
-  readonly cameraCommand = input<{ action: CameraCommandType | 'back' | 'left'; seq: number } | null>(null);
+  readonly cameraCommand = input<{ action: CameraCommandType | 'back' | 'left' | 'toggle_ortho'; seq: number } | null>(null);
   readonly assemblyMode = input<boolean>(false);
   readonly assemblyTransforms = input<AssemblyTransform[]>([]);
   readonly assemblyProps = input<AssemblyProp[]>([]);
@@ -238,6 +247,7 @@ export class AmigurumiViewportComponent implements AfterViewInit {
   readonly mirrorPairs = input<boolean>(true);
   readonly modalAction = input<{ action: 'grab' | 'rotate' | 'confirm' | 'cancel'; seq: number } | null>(null);
   readonly trackpadMode = signal<boolean>(false);
+  readonly isOrtho = signal<boolean>(false);
   readonly modalTransform = signal<{
     mode: 'translate' | 'rotate';
     pivot: THREE.Vector3;
@@ -272,7 +282,9 @@ export class AmigurumiViewportComponent implements AfterViewInit {
 
   private renderer: THREE.WebGLRenderer | null = null;
   private scene: THREE.Scene | null = null;
-  private camera: THREE.PerspectiveCamera | null = null;
+  private perspCamera: THREE.PerspectiveCamera | null = null;
+  private orthoCamera: THREE.OrthographicCamera | null = null;
+  private camera: THREE.PerspectiveCamera | THREE.OrthographicCamera | null = null;
   private controls: OrbitControls | null = null;
   private transformControls: TransformControls | null = null;
   private assemblyObjects = new Map<string, THREE.Object3D>();
@@ -312,15 +324,16 @@ export class AmigurumiViewportComponent implements AfterViewInit {
   private pointerNdc = new THREE.Vector2();
 
   constructor() {
-    // Fast, zero-rebuild effect for gizmo mode & axis-lock changes
+    // Fast, zero-rebuild effect for gizmo mode & Blender Z-up axis-lock changes
     effect(() => {
       const gMode = this.gizmoMode();
       const lock = this.axisLock();
       if (this.transformControls) {
         this.transformControls.setMode(gMode);
+        // Blender Z-up mapping: Blender X = world X, Blender Y = world Z (depth), Blender Z = world Y (up)
         this.transformControls.showX = lock === 'all' || lock.includes('x');
-        this.transformControls.showY = lock === 'all' || lock.includes('y');
-        this.transformControls.showZ = lock === 'all' || lock.includes('z');
+        this.transformControls.showY = lock === 'all' || lock.includes('z');
+        this.transformControls.showZ = lock === 'all' || lock.includes('y');
       }
       if (this.modalTransform()) {
         this.applyModalMouseDelta(this.lastPointerClient.x, this.lastPointerClient.y);
@@ -423,9 +436,15 @@ export class AmigurumiViewportComponent implements AfterViewInit {
     const scene = new THREE.Scene();
     this.scene = scene;
 
-    const camera = new THREE.PerspectiveCamera(40, width / height, 0.1, 600);
-    camera.position.set(16, 14, 24);
-    this.camera = camera;
+    const perspCamera = new THREE.PerspectiveCamera(40, width / height, 0.1, 600);
+    perspCamera.position.set(16, 14, 24);
+    const aspect = width / Math.max(1, height);
+    const orthoCamera = new THREE.OrthographicCamera(-12 * aspect, 12 * aspect, 12, -12, -400, 600);
+    orthoCamera.position.copy(perspCamera.position);
+    this.perspCamera = perspCamera;
+    this.orthoCamera = orthoCamera;
+    this.camera = perspCamera;
+    const camera = perspCamera;
 
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(width, height);
@@ -485,6 +504,30 @@ export class AmigurumiViewportComponent implements AfterViewInit {
     controls.addEventListener('start', () => {
       this.cameraAnim = null;
     });
+    // Blender Auto-Perspective: dragging to orbit from an orthographic preset returns smoothly to Perspective
+    let lastOrbitButton = -1;
+    renderer.domElement.addEventListener('pointerdown', (ev) => {
+      lastOrbitButton = ev.button;
+    });
+    controls.addEventListener('change', () => {
+      if (
+        this.isOrtho() &&
+        !this.cameraAnim &&
+        !this.isDraggingGizmo &&
+        (lastOrbitButton === 0 || lastOrbitButton === 1)
+      ) {
+        const curPos = this.camera?.position;
+        const tgt = controls.target;
+        if (curPos) {
+          const d = curPos.clone().sub(tgt).normalize();
+          const isAxisAligned =
+            Math.abs(d.x) > 0.996 || Math.abs(d.y) > 0.996 || Math.abs(d.z) > 0.996;
+          if (!isAxisAligned) {
+            this.setProjection(false);
+          }
+        }
+      }
+    });
     this.controls = controls;
 
     // Blender modifier mouse chords (Shift+MMB / Shift+Alt+LMB = Pan, Ctrl+MMB / Ctrl+Alt+LMB = Zoom)
@@ -509,7 +552,20 @@ export class AmigurumiViewportComponent implements AfterViewInit {
         this.emitActiveGizmoTransform();
       }
     });
-    scene.add(tControls.getHelper());
+    const tHelper = tControls.getHelper();
+    // Swap Three.js gizmo Green (world Y) and Blue (world Z) handle colors to match Blender Z-up
+    // (Red = X left/right, Green = Y front/back, Blue = Z up/down)
+    tHelper.traverse((child) => {
+      const mat = (child as THREE.Mesh).material as THREE.MeshBasicMaterial | undefined;
+      if (!mat || !mat.color) return;
+      const hex = mat.color.getHex();
+      if (hex === 0x00ff00 || (mat.color.g > 0.7 && mat.color.r < 0.25 && mat.color.b < 0.25)) {
+        mat.color.setHex(0x3b82f6); // Vertical Z-axis = Blender Blue
+      } else if (hex === 0x0000ff || (mat.color.b > 0.7 && mat.color.r < 0.25 && mat.color.g < 0.25)) {
+        mat.color.setHex(0x4ade80); // Depth Y-axis = Blender Green
+      }
+    });
+    scene.add(tHelper);
     this.transformControls = tControls;
 
     // Side-raking 3-point studio lighting (NOT front camera-flash!) so white yarn
@@ -568,11 +624,16 @@ export class AmigurumiViewportComponent implements AfterViewInit {
     this.stitchHeightTex = textures.heightTex;
 
     this.resizeObserver = new ResizeObserver(() => {
-      if (!this.renderer || !this.camera) return;
+      if (!this.renderer || !this.perspCamera || !this.orthoCamera) return;
       const w = Math.max(1, host.clientWidth);
       const h = Math.max(1, host.clientHeight);
-      this.camera.aspect = w / h;
-      this.camera.updateProjectionMatrix();
+      const asp = w / h;
+      this.perspCamera.aspect = asp;
+      this.perspCamera.updateProjectionMatrix();
+      const halfH = (this.orthoCamera.top - this.orthoCamera.bottom) * 0.5 || 12;
+      this.orthoCamera.left = -halfH * asp;
+      this.orthoCamera.right = halfH * asp;
+      this.orthoCamera.updateProjectionMatrix();
       this.renderer.setSize(w, h);
     });
     this.resizeObserver.observe(host);
@@ -620,7 +681,8 @@ export class AmigurumiViewportComponent implements AfterViewInit {
         this.controls &&
         (Math.abs(this.wheelOrbitVel.theta) > 1e-5 || Math.abs(this.wheelOrbitVel.phi) > 1e-5)
       ) {
-        // Smooth damped 2-finger trackpad orbit (no axis lock, works seamlessly with OrbitControls)
+        // Smooth damped 2-finger trackpad orbit (auto-returns to Perspective like Blender)
+        if (this.isOrtho()) this.setProjection(false);
         const offset = this.camera.position.clone().sub(this.controls.target);
         const sph = new THREE.Spherical().setFromVector3(offset);
         sph.theta += this.wheelOrbitVel.theta;
@@ -631,13 +693,18 @@ export class AmigurumiViewportComponent implements AfterViewInit {
         this.wheelOrbitVel.phi *= 0.72;
       }
       this.controls?.update();
-      this.renderer?.render(scene, camera);
+      if (this.camera) {
+        this.renderer?.render(scene, this.camera);
+      }
     };
     animate();
   }
 
-  applyCameraCommand(action: CameraCommandType | 'back' | 'left'): void {
+  applyCameraCommand(action: CameraCommandType | 'back' | 'left' | 'toggle_ortho'): void {
     switch (action) {
+      case 'toggle_ortho':
+        this.toggleProjection();
+        break;
       case 'zoom_in':
         this.zoomBy(0.62);
         break;
@@ -676,7 +743,77 @@ export class AmigurumiViewportComponent implements AfterViewInit {
     }
   }
 
+  toggleProjection(): void {
+    this.setProjection(!this.isOrtho());
+  }
+
+  private setProjection(ortho: boolean, explicitHalfH?: number): void {
+    if (!this.perspCamera || !this.orthoCamera || !this.controls || !this.renderer) return;
+    const w = Math.max(1, this.renderer.domElement.clientWidth);
+    const h = Math.max(1, this.renderer.domElement.clientHeight);
+    const asp = w / h;
+    const target = this.controls.target.clone();
+
+    if (ortho) {
+      const srcCam = this.camera ?? this.perspCamera;
+      const dist = Math.max(2.2, srcCam.position.distanceTo(target));
+      const halfH =
+        explicitHalfH ?? dist * Math.tan(((this.perspCamera.fov * Math.PI) / 180) * 0.5);
+      this.orthoCamera.left = -halfH * asp;
+      this.orthoCamera.right = halfH * asp;
+      this.orthoCamera.top = halfH;
+      this.orthoCamera.bottom = -halfH;
+      this.orthoCamera.zoom = 1;
+      this.orthoCamera.position.copy(srcCam.position);
+      this.orthoCamera.quaternion.copy(srcCam.quaternion);
+      this.orthoCamera.updateProjectionMatrix();
+
+      this.camera = this.orthoCamera;
+      this.controls.object = this.orthoCamera;
+      if (this.transformControls) this.transformControls.camera = this.orthoCamera;
+      this.isOrtho.set(true);
+      this.controls.update();
+      return;
+    }
+
+    if (!this.isOrtho()) return;
+    // Orthographic -> Perspective: preserve perceived framing size seamlessly
+    const visibleHalfH =
+      (this.orthoCamera.top - this.orthoCamera.bottom) / (2 * Math.max(0.05, this.orthoCamera.zoom));
+    const equivDist = Math.max(
+      2.2,
+      Math.min(240, visibleHalfH / Math.tan(((this.perspCamera.fov * Math.PI) / 180) * 0.5)),
+    );
+    const dir = this.orthoCamera.position.clone().sub(target);
+    if (dir.lengthSq() < 1e-6) dir.set(0.5, 0.35, 0.8);
+    dir.normalize();
+    this.perspCamera.position.copy(target).addScaledVector(dir, equivDist);
+    this.perspCamera.lookAt(target);
+    this.perspCamera.aspect = asp;
+    this.perspCamera.updateProjectionMatrix();
+
+    this.camera = this.perspCamera;
+    this.controls.object = this.perspCamera;
+    if (this.transformControls) this.transformControls.camera = this.perspCamera;
+    this.isOrtho.set(false);
+    this.controls.update();
+  }
+
+  private getWorldPerPixel(referencePoint?: THREE.Vector3): number {
+    if (!this.camera || !this.controls || !this.renderer) return 0.02;
+    const h = Math.max(1, this.renderer.domElement.clientHeight);
+    if (this.isOrtho() && this.orthoCamera) {
+      return (this.orthoCamera.top - this.orthoCamera.bottom) / (Math.max(0.05, this.orthoCamera.zoom) * h);
+    }
+    const pCam = this.perspCamera!;
+    const dist = Math.max(2, pCam.position.distanceTo(referencePoint ?? this.controls.target));
+    const fovRad = (pCam.fov * Math.PI) / 180;
+    return (2 * dist * Math.tan(fovRad * 0.5)) / h;
+  }
+
   focusActiveOrSelected(): void {
+    // Focus views stay Perspective (just like Blender Numpad . / Focus Selected!)
+    this.setProjection(false);
     if (this.assemblyMode()) {
       const sel = this.selectedAssembly();
       if (sel) {
@@ -699,6 +836,7 @@ export class AmigurumiViewportComponent implements AfterViewInit {
 
   orbitBy(deltaAzimuthRad: number, deltaPolarRad: number): void {
     if (!this.camera || !this.controls) return;
+    if (this.isOrtho()) this.setProjection(false);
     const baseTarget = this.cameraAnim ? this.cameraAnim.endTarget.clone() : this.controls.target.clone();
     const basePos = this.cameraAnim ? this.cameraAnim.endPos.clone() : this.camera.position.clone();
     const offset = basePos.sub(baseTarget);
@@ -712,6 +850,12 @@ export class AmigurumiViewportComponent implements AfterViewInit {
 
   zoomBy(factor: number): void {
     if (!this.camera || !this.controls) return;
+    if (this.isOrtho() && this.orthoCamera) {
+      this.orthoCamera.zoom = Math.max(0.12, Math.min(18, this.orthoCamera.zoom / factor));
+      this.orthoCamera.updateProjectionMatrix();
+      this.controls.update();
+      return;
+    }
     const baseTarget = this.cameraAnim ? this.cameraAnim.endTarget.clone() : this.controls.target.clone();
     const basePos = this.cameraAnim ? this.cameraAnim.endPos.clone() : this.camera.position.clone();
     const offset = basePos.sub(baseTarget);
@@ -753,22 +897,25 @@ export class AmigurumiViewportComponent implements AfterViewInit {
   setViewPreset(preset: 'top' | 'front' | 'back' | 'side' | 'left' | 'bottom'): void {
     if (!this.camera || !this.controls) return;
     const target = this.sceneCenter.clone();
-    const dist = Math.max(7, this.sceneRadius * 2.35);
+    const dist = Math.max(12, this.sceneRadius * 2.5);
+    const orthoHalfH = Math.max(4.5, this.sceneRadius * 1.25);
+    // Switch to true Orthographic projection for all axis preset views (just like Blender 1/3/7!)
+    this.setProjection(true, orthoHalfH);
     const endPos = target.clone();
     if (preset === 'top') {
-      endPos.add(new THREE.Vector3(0, dist, 0.08));
+      endPos.add(new THREE.Vector3(0, dist, 0.02));
     } else if (preset === 'bottom') {
-      endPos.add(new THREE.Vector3(0, -dist * 0.9, 0.25));
+      endPos.add(new THREE.Vector3(0, -dist, 0.02));
     } else if (preset === 'side') {
-      endPos.add(new THREE.Vector3(dist, dist * 0.12, 0));
+      endPos.add(new THREE.Vector3(dist, 0, 0));
     } else if (preset === 'left') {
-      endPos.add(new THREE.Vector3(-dist, dist * 0.12, 0));
+      endPos.add(new THREE.Vector3(-dist, 0, 0));
     } else if (preset === 'back') {
-      endPos.add(new THREE.Vector3(0, dist * 0.12, -dist));
+      endPos.add(new THREE.Vector3(0, 0, -dist));
     } else {
-      endPos.add(new THREE.Vector3(0, dist * 0.12, dist));
+      endPos.add(new THREE.Vector3(0, 0, dist));
     }
-    this.animateCameraTo(endPos, target, 280);
+    this.animateCameraTo(endPos, target, 240);
   }
 
   private attachBlenderAndTrackpadGestures(dom: HTMLElement): void {
@@ -791,6 +938,12 @@ export class AmigurumiViewportComponent implements AfterViewInit {
       if (ev.ctrlKey || !this.trackpadMode()) {
         const delta = Math.abs(ev.deltaY) >= Math.abs(ev.deltaX) ? ev.deltaY : ev.deltaX;
         const zoomFactor = Math.exp(delta * (ev.ctrlKey ? 0.0085 : 0.0018));
+        if (this.isOrtho() && this.orthoCamera) {
+          this.orthoCamera.zoom = Math.max(0.12, Math.min(18, this.orthoCamera.zoom / zoomFactor));
+          this.orthoCamera.updateProjectionMatrix();
+          this.controls.update();
+          return;
+        }
         const offset = this.camera.position.clone().sub(this.controls.target);
         const nextDist = Math.max(2.0, Math.min(260, offset.length() * zoomFactor));
         offset.normalize().multiplyScalar(nextDist);
@@ -888,6 +1041,7 @@ export class AmigurumiViewportComponent implements AfterViewInit {
       lastY = ev.clientY;
 
       if (chordMode === 'orbit') {
+        if (this.isOrtho()) this.setProjection(false);
         const offset = this.camera.position.clone().sub(this.controls.target);
         const sph = new THREE.Spherical().setFromVector3(offset);
         sph.theta -= dx * 0.0075;
@@ -899,11 +1053,17 @@ export class AmigurumiViewportComponent implements AfterViewInit {
         this.panCameraByPixels(-dx, -dy);
       } else if (chordMode === 'zoom') {
         const factor = Math.exp(dy * 0.008);
-        const offset = this.camera.position.clone().sub(this.controls.target);
-        const nextDist = Math.max(2.0, Math.min(260, offset.length() * factor));
-        offset.normalize().multiplyScalar(nextDist);
-        this.camera.position.copy(this.controls.target).add(offset);
-        this.controls.update();
+        if (this.isOrtho() && this.orthoCamera) {
+          this.orthoCamera.zoom = Math.max(0.12, Math.min(18, this.orthoCamera.zoom / factor));
+          this.orthoCamera.updateProjectionMatrix();
+          this.controls.update();
+        } else {
+          const offset = this.camera.position.clone().sub(this.controls.target);
+          const nextDist = Math.max(2.0, Math.min(260, offset.length() * factor));
+          offset.normalize().multiplyScalar(nextDist);
+          this.camera.position.copy(this.controls.target).add(offset);
+          this.controls.update();
+        }
       }
     };
 
@@ -934,9 +1094,7 @@ export class AmigurumiViewportComponent implements AfterViewInit {
 
   private panCameraByPixels(dx: number, dy: number): void {
     if (!this.camera || !this.controls || !this.renderer) return;
-    const dist = this.camera.position.distanceTo(this.controls.target);
-    const fovRad = (this.camera.fov * Math.PI) / 180;
-    const worldPerPx = (2 * dist * Math.tan(fovRad * 0.5)) / Math.max(1, this.renderer.domElement.clientHeight);
+    const worldPerPx = this.getWorldPerPixel();
 
     const right = new THREE.Vector3().setFromMatrixColumn(this.camera.matrix, 0);
     const up = new THREE.Vector3().setFromMatrixColumn(this.camera.matrix, 1);
@@ -952,6 +1110,7 @@ export class AmigurumiViewportComponent implements AfterViewInit {
 
   resetCamera(smooth = true): void {
     if (!this.camera || !this.controls) return;
+    this.setProjection(false);
     const dist = Math.max(7, this.sceneRadius * 2.35);
     const target = this.sceneCenter.clone();
     const endPos = new THREE.Vector3(
@@ -1085,10 +1244,7 @@ export class AmigurumiViewportComponent implements AfterViewInit {
     const dy = clientY - mt.startMouse.y;
 
     if (mt.mode === 'translate') {
-      const dist = Math.max(2, this.camera.position.distanceTo(mt.pivot));
-      const fovRad = (this.camera.fov * Math.PI) / 180;
-      const worldPerPx =
-        (2 * dist * Math.tan(fovRad * 0.5)) / Math.max(1, this.renderer.domElement.clientHeight);
+      const worldPerPx = this.getWorldPerPixel(mt.pivot);
 
       const camRight = new THREE.Vector3().setFromMatrixColumn(this.camera.matrix, 0);
       const camUp = new THREE.Vector3().setFromMatrixColumn(this.camera.matrix, 1);
@@ -1096,10 +1252,11 @@ export class AmigurumiViewportComponent implements AfterViewInit {
         .addScaledVector(camRight, dx * worldPerPx)
         .addScaledVector(camUp, -dy * worldPerPx);
 
+      // Blender Z-up axis lock: Blender X = world X, Blender Y = world Z (depth), Blender Z = world Y (up)
       if (lock !== 'all') {
         if (!lock.includes('x')) delta.x = 0;
-        if (!lock.includes('y')) delta.y = 0;
-        if (!lock.includes('z')) delta.z = 0;
+        if (!lock.includes('z')) delta.y = 0;
+        if (!lock.includes('y')) delta.z = 0;
       }
 
       for (const it of mt.items) {
@@ -1122,13 +1279,14 @@ export class AmigurumiViewportComponent implements AfterViewInit {
       dAngle = dx * 0.015;
     }
 
+    // Blender Z-up rotation axis: X = (1,0,0), Y (depth) = (0,0,1), Z (up) = (0,1,0)
     const qDelta = new THREE.Quaternion();
     if (lock === 'x') {
       qDelta.setFromAxisAngle(new THREE.Vector3(1, 0, 0), dAngle);
     } else if (lock === 'y') {
-      qDelta.setFromAxisAngle(new THREE.Vector3(0, 1, 0), dAngle);
-    } else if (lock === 'z') {
       qDelta.setFromAxisAngle(new THREE.Vector3(0, 0, 1), dAngle);
+    } else if (lock === 'z') {
+      qDelta.setFromAxisAngle(new THREE.Vector3(0, 1, 0), dAngle);
     } else {
       const camForward = new THREE.Vector3();
       this.camera.getWorldDirection(camForward);

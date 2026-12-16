@@ -408,13 +408,13 @@ type SidebarTab = 'assemble' | 'track' | 'pattern';
                   </label>
                   <label class="slider-row">
                     <span>Pos Y</span>
-                    <input type="range" min="-15" max="55" step="0.2" [value]="tr.y" (input)="updateSelectedTransform('y', +$any($event.target).value)" />
-                    <span class="slider-val">{{ tr.y.toFixed(1) }}</span>
+                    <input type="range" min="-35" max="35" step="0.2" [value]="tr.z" (input)="updateSelectedTransform('z', +$any($event.target).value)" />
+                    <span class="slider-val">{{ tr.z.toFixed(1) }}</span>
                   </label>
                   <label class="slider-row">
                     <span>Pos Z</span>
-                    <input type="range" min="-35" max="35" step="0.2" [value]="tr.z" (input)="updateSelectedTransform('z', +$any($event.target).value)" />
-                    <span class="slider-val">{{ tr.z.toFixed(1) }}</span>
+                    <input type="range" min="-15" max="55" step="0.2" [value]="tr.y" (input)="updateSelectedTransform('y', +$any($event.target).value)" />
+                    <span class="slider-val">{{ tr.y.toFixed(1) }}</span>
                   </label>
                   <label class="slider-row">
                     <span>Rot X</span>
@@ -423,13 +423,13 @@ type SidebarTab = 'assemble' | 'track' | 'pattern';
                   </label>
                   <label class="slider-row">
                     <span>Rot Y</span>
-                    <input type="range" min="-180" max="180" step="5" [value]="Math.round((tr.ry * 180) / Math.PI)" (input)="updateSelectedTransform('ry', (+$any($event.target).value * Math.PI) / 180)" />
-                    <span class="slider-val">{{ Math.round((tr.ry * 180) / Math.PI) }}°</span>
+                    <input type="range" min="-180" max="180" step="5" [value]="Math.round((tr.rz * 180) / Math.PI)" (input)="updateSelectedTransform('rz', (+$any($event.target).value * Math.PI) / 180)" />
+                    <span class="slider-val">{{ Math.round((tr.rz * 180) / Math.PI) }}°</span>
                   </label>
                   <label class="slider-row">
                     <span>Rot Z</span>
-                    <input type="range" min="-180" max="180" step="5" [value]="Math.round((tr.rz * 180) / Math.PI)" (input)="updateSelectedTransform('rz', (+$any($event.target).value * Math.PI) / 180)" />
-                    <span class="slider-val">{{ Math.round((tr.rz * 180) / Math.PI) }}°</span>
+                    <input type="range" min="-180" max="180" step="5" [value]="Math.round((tr.ry * 180) / Math.PI)" (input)="updateSelectedTransform('ry', (+$any($event.target).value * Math.PI) / 180)" />
+                    <span class="slider-val">{{ Math.round((tr.ry * 180) / Math.PI) }}°</span>
                   </label>
                   <label class="slider-row">
                     <span>Flatten</span>
@@ -464,13 +464,13 @@ type SidebarTab = 'assemble' | 'track' | 'pattern';
                   </label>
                   <label class="slider-row">
                     <span>Pos Y</span>
-                    <input type="range" min="-10" max="55" step="0.2" [value]="pr.y" (input)="updateSelectedProp('y', +$any($event.target).value)" />
-                    <span class="slider-val">{{ pr.y.toFixed(1) }}</span>
+                    <input type="range" min="-30" max="30" step="0.2" [value]="pr.z" (input)="updateSelectedProp('z', +$any($event.target).value)" />
+                    <span class="slider-val">{{ pr.z.toFixed(1) }}</span>
                   </label>
                   <label class="slider-row">
                     <span>Pos Z</span>
-                    <input type="range" min="-30" max="30" step="0.2" [value]="pr.z" (input)="updateSelectedProp('z', +$any($event.target).value)" />
-                    <span class="slider-val">{{ pr.z.toFixed(1) }}</span>
+                    <input type="range" min="-10" max="55" step="0.2" [value]="pr.y" (input)="updateSelectedProp('y', +$any($event.target).value)" />
+                    <span class="slider-val">{{ pr.y.toFixed(1) }}</span>
                   </label>
                 </div>
               </div>
@@ -1572,7 +1572,10 @@ export class AmigurumiStudioComponent {
   );
   readonly progressMap = signal<Record<string, PartTrackProgress>>(this.loadSavedProgress());
   readonly undoStack = signal<{ partId: string; completedRounds: number; stitchInRound: number }[]>([]);
-  readonly cameraCommand = signal<{ action: CameraCommandType | 'back' | 'left'; seq: number } | null>(null);
+  readonly cameraCommand = signal<{
+    action: CameraCommandType | 'back' | 'left' | 'toggle_ortho';
+    seq: number;
+  } | null>(null);
   readonly modalAction = signal<{ action: 'grab' | 'rotate' | 'confirm' | 'cancel'; seq: number } | null>(null);
   private camCmdSeq = 0;
   private modalActionSeq = 0;
@@ -2269,13 +2272,17 @@ export class AmigurumiStudioComponent {
     if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
 
     const key = event.key.toLowerCase();
-    const sendCam = (action: CameraCommandType | 'back' | 'left') => {
+    const sendCam = (action: CameraCommandType | 'back' | 'left' | 'toggle_ortho') => {
       event.preventDefault();
       this.camCmdSeq++;
       this.cameraCommand.set({ action, seq: this.camCmdSeq });
     };
 
     // Universal Blender camera hotkeys (work in both Assemble 3D and Track modes)
+    if (key === '5' || event.code === 'Numpad5') {
+      sendCam('toggle_ortho');
+      return;
+    }
     if (key === '1' || event.code === 'Numpad1') {
       sendCam(event.ctrlKey ? 'back' : 'front');
       return;
