@@ -242,19 +242,82 @@ R3: in BLO sc in all 12 sts (12 sts) (this is the only round we will crochet in 
     expect(parsed.parts[3].rounds[2].stitches[0].loop).toBe('blo');
   });
 
-  it('parses "Make in Cream.", "Make 6 sc in to a MR", and "x 6 times" phrasing with zero warnings', () => {
+  it('parses the full Mini Popping Mushroom PDF pattern with zero warnings', () => {
     const parser = new AmigurumiParserService();
-    const pattern = `THE BODY
+    const pattern = `Lex in Stitches Mini Popping Mushroom
+4
+THE BODY
 Make in Cream.
 Round 1. Make 6 sc in to a MR (6)
 Round 2. inc x 6 times (12)
-Round 3. (sc in the next st, inc) x 6 times (18)`;
+Round 3. (sc in the next st, inc) x 6 times (18)
+Rounds 4-6. sc in each st around (18) 3 rounds
+Round 7. (sc in the next st, dec) x 6 times (12)
+Round 8-9. sc in each st around (12) 2 rounds
+Round 10. sc in the next 5 sts, Puff, sc in the next 6 sts (12)
+Round 11-13. sc in each st around (12) 3 rounds
+Insert your safety eyes on either side of you puff stitch made in round 10.
+Start to stuff the body and continue to add stuffing as you go.
+Round 14. (sc in the next 2 sts, dec) repeat x 3 times (9)
+Round 15-17. sc in each st around (9) 3 rounds
+Round 18. FLO inc in each st around (18)
+Round 19. (sc in the next st, inc) repeat x 9 times (27)
+Round 20. (sc in the next 2 sts, inc) repeat x 9 times (36)
+Round 21. (sc in the next 3 sts, inc) repeat x 9 times (45)
+Do NOT fasten off. Place your loop on to a stitch marker to secure this.
+Lex in Stitches Mini Popping Mushroom
+5
+THE CAP
+Make in Mulberry.
+Round 1. Make 5 sc in to a MR (5)
+Round 2. sc in each st around (5)
+Round 3. inc in each st around (10)
+Round 4. sc in each st around (10)
+Round 5. (sc in the next st, inc) repeat x 5 times (15)
+Round 6. (sc in the next 2 sts, inc) repeat x 5 times (20)
+Round 7. sc in each st around (20)
+Round 8. (sc in the next 3 sts, inc) repeat x 5 times (25)
+Round 9. (sc in the next 4 sts, inc) repeat x 5 times (30)
+Round 10. (sc in the next 5 sts, inc) repeat x 5 times (35)
+Round 11. (sc in the next 6 sts, inc) repeat x 5 times (40)
+Round 12. (sc in the next 7 sts, inc) repeat x 5 times (45)
+Stuff the cap gently. If you add too much stuffing it will loose some of the popping effect.
+Do NOT fasten off.
+Lex in Stitches Mini Popping Mushroom
+6
+JOINING THE CAP TO THE BODY
+Continue working on from round 12 of the Mushroom Cap.
+Round 1. (insert your hook through the next st on the cap, line up the final round of the
+body with the sts of the cap, then insert your hook (from inside the body to ouwards)
+through the BLO of any st on the body) repeat x 45 times (45)
+Round 2. inc in each st around (90)
+Fasten off and weave in the loose end.
+THE FRILL
+Place the cream yarn on your stitch marker back on to your hook.
+Ch 2 (does not count as a st)
+With the mushroom cap pointing upwards, work in the open FLOs on the final round of the
+body.
+Lex in Stitches Mini Popping Mushroom
+7
+Round 1. (hdc in the next st, hdc-inc) repeat 45 times (135)
+Fasten off and make an invisible join . Weave in your yarn tail.
+Your popping mushroom is now completed. I hope you enjoyed this pattern.
+I love seeing your finished work. Please tag me on social media using @lex_in_stitches
+#lexinstitches`;
 
     const parsed = parser.parsePattern(pattern);
     expect(parsed.warnings).toEqual([]);
-    expect(parsed.parts).toHaveLength(1);
+    expect(parsed.parts).toHaveLength(4);
     expect(parsed.parts[0].name).toBe('THE BODY');
     expect(parsed.parts[0].defaultColor).toBe('#efe5d6');
-    expect(parsed.parts[0].rounds.map((r) => r.actualCount)).toEqual([6, 12, 18]);
+    expect(parsed.parts[0].rounds).toHaveLength(21);
+    expect(parsed.parts[1].name).toBe('THE CAP');
+    expect(parsed.parts[1].defaultColor).toBe('#8c3b4a');
+    expect(parsed.parts[1].rounds).toHaveLength(12);
+    expect(parsed.parts[2].name).toBe('JOINING THE CAP TO THE BODY');
+    expect(parsed.parts[2].rounds).toHaveLength(2);
+    expect(parsed.parts[3].name).toBe('THE FRILL');
+    expect(parsed.parts[3].rounds).toHaveLength(1);
+    expect(parsed.parts[3].rounds[0].actualCount).toBe(135);
   });
 });

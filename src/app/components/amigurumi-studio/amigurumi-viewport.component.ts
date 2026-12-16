@@ -2081,7 +2081,8 @@ export class AmigurumiViewportComponent implements AfterViewInit {
       .filter((r) => r >= minRound && r <= maxRound)
       .sort((a, b) => a - b);
 
-    // 1-round magic-ring nubs (like Brushbuddy's 4-sc Limbs): render a cozy rounded paw nub
+    // 1-round pieces: small magic-ring nubs (<= 12 sts, like paws) render as a cozy rounded nub,
+    // while large 1-round rings (> 12 sts, like frills/brims/collars) render as a thin yarn ring — NEVER a giant sphere!
     if (roundIndices.length === 1) {
       const ring = roundsMap.get(roundIndices[0])!;
       if (ring.length >= 3) {
@@ -2098,19 +2099,26 @@ export class AmigurumiViewportComponent implements AfterViewInit {
         cz /= ring.length;
         const avgR =
           ring.reduce((s, n) => s + Math.hypot(n.x - cx, n.z - cz), 0) / ring.length;
-        const nubGeom = new THREE.SphereGeometry(Math.max(0.35, avgR + radialOffset * 0.5), 16, 12);
-        nubGeom.scale(1, 0.72, 1);
-        nubGeom.translate(cx, cy + 0.12, cz);
+        let geom: THREE.BufferGeometry;
+        if (ring.length <= 12) {
+          geom = new THREE.SphereGeometry(Math.max(0.35, avgR + radialOffset * 0.5), 16, 12);
+          geom.scale(1, 0.72, 1);
+          geom.translate(cx, cy + 0.12, cz);
+        } else {
+          geom = new THREE.TorusGeometry(Math.max(0.45, avgR + radialOffset * 0.5), 0.32, 8, 64);
+          geom.rotateX(Math.PI / 2);
+          geom.translate(cx, cy, cz);
+        }
         const c = new THREE.Color(ring[0].color);
-        const vCount = nubGeom.getAttribute('position').count;
+        const vCount = geom.getAttribute('position').count;
         const cols = new Float32Array(vCount * 3);
         for (let i = 0; i < vCount; i++) {
           cols[i * 3] = c.r;
           cols[i * 3 + 1] = c.g;
           cols[i * 3 + 2] = c.b;
         }
-        nubGeom.setAttribute('color', new THREE.BufferAttribute(cols, 3));
-        return nubGeom;
+        geom.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+        return geom;
       }
       return null;
     }

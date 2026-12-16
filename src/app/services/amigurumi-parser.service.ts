@@ -42,6 +42,36 @@ const NAMED_COLORS: Record<string, string> = {
   mint: '#9fd4be',
   coral: '#e07a68',
   indigo: '#2c2a3e',
+  mulberry: '#8c3b4a',
+  burgundy: '#6e2836',
+  maroon: '#6b2733',
+  wine: '#722b39',
+  berry: '#943a54',
+  plum: '#6c3c68',
+  mauve: '#b38b9c',
+  rose: '#cf7d8d',
+  blush: '#ecc1c6',
+  mustard: '#c99b38',
+  ochre: '#c48f36',
+  olive: '#707845',
+  forest: '#3b6144',
+  emerald: '#3d825b',
+  aqua: '#77c2c4',
+  turquoise: '#55b0b5',
+  sky: '#8db9dc',
+  royal: '#3a5ca8',
+  rust: '#a84f32',
+  terracotta: '#c26b4e',
+  cinnamon: '#9e5a38',
+  caramel: '#b87a4b',
+  taupe: '#998b7d',
+  oatmeal: '#dfd3c1',
+  ecru: '#e6dcc8',
+  sand: '#d9c5a3',
+  chocolate: '#5c3b28',
+  espresso: '#3d281c',
+  magenta: '#b8427d',
+  crimson: '#a82c38',
 };
 
 const DEFAULT_PART_PALETTE = [
@@ -179,11 +209,25 @@ export class AmigurumiParserService {
   }
 
   private splitIntoPartBlocks(input: string): RawPartBlock[] {
-    const rawLines = input
+    const initialLines = input
       .replace(/\r\n/g, '\n')
       .split('\n')
       .map((l) => l.trim())
       .filter((l) => l.length > 0 && !l.startsWith('//'));
+
+    // Detect repeated PDF running headers/footers (lines appearing verbatim 3+ times that aren't rounds/rows)
+    const freq = new Map<string, number>();
+    for (const l of initialLines) {
+      freq.set(l, (freq.get(l) ?? 0) + 1);
+    }
+
+    const rawLines = initialLines.filter((l) => {
+      if (/^\d{1,3}$/.test(l)) return false; // Standalone PDF page numbers
+      if ((freq.get(l) ?? 0) >= 3 && !this.looksLikeInstructionLine(l) && l.length > 6) {
+        return false; // Repeated PDF page header/footer
+      }
+      return true;
+    });
 
     const blocks: RawPartBlock[] = [];
     let current: RawPartBlock | null = null;
@@ -319,7 +363,27 @@ export class AmigurumiParserService {
     let partDefaultColor = block.defaultColor;
     let activeColor = block.defaultColor;
 
-    for (const origLine of block.lines) {
+    // Reassemble multi-line wrapped PDF rounds (unclosed parens) & wrapped prose sentences
+    const mergedLines: string[] = [];
+    for (const raw of block.lines) {
+      if (mergedLines.length > 0) {
+        const prev = mergedLines[mergedLines.length - 1];
+        const openP = (prev.match(/\(/g) ?? []).length - (prev.match(/\)/g) ?? []).length;
+        const openB = (prev.match(/\[/g) ?? []).length - (prev.match(/\]/g) ?? []).length;
+        const isWrappedProse =
+          !this.looksLikeInstructionLine(prev) &&
+          !/[.!?:]$/.test(prev) &&
+          /^[a-z]/.test(raw) &&
+          !this.looksLikeInstructionLine(raw);
+        if (openP > 0 || openB > 0 || isWrappedProse) {
+          mergedLines[mergedLines.length - 1] = `${prev} ${raw}`;
+          continue;
+        }
+      }
+      mergedLines.push(raw);
+    }
+
+    for (const origLine of mergedLines) {
       // Strip markdown links [text](url) -> text
       const rawLine = origLine.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').trim();
 
@@ -346,7 +410,7 @@ export class AmigurumiParserService {
 
       // Skip purely descriptive notes, assembly prose, picture captions, and blog newsletter/ad banners
       if (
-        /^(?:fasten|stuff|sew|weave in|insert|note:|finish|put |subscribe|get updates|we use your|first make|in the next|continue to|wrap yarn|flatten|or use|cut |pic\.?\s*#|#\d+|stop |do not |position |using your|when you|making the\b)/i.test(
+        /^(?:fasten|stuff|sew|weave in|insert|note:|finish|put |subscribe|get updates|we use your|first make|in the next|continue |wrap yarn|flatten|or use|cut |pic\.?\s*#|#\w+|stop |do not |position |using your|when you|making the\b|start to stuff|place |with the |your [a-z]+ |i love |please tag|ch\s+\d+\s*\(does not count)/i.test(
           rawLine,
         )
       ) {
@@ -465,6 +529,9 @@ export class AmigurumiParserService {
       .replace(/\*[^*]*\*/g, '')
       .trim();
 
+    // Strip trailing round-count reminders after stitch count, e.g. "(18) 3 rounds" or "(12) 2 rows"
+    work = work.replace(/\s+\d+\s+(?:rounds?|rnds?|rows?)\s*\.?$/i, '').trim();
+
     // Strip trailing prose parenthetical notes like "(see pics. #3 & #4)", "(you can use...)", "(8 rounds total...)"
     // while keeping stitch counts like "(22 sts)" or "(18)"!
     while (true) {
@@ -575,12 +642,11 @@ export class AmigurumiParserService {
     // e.g. "[2 sc in next st, sc in next 3 st] around" or "(2 sc, inc) x 6"
     let stitches = this.parseExpression(work, prevCount, expectedCount, defaultLoop, color);
 
-    // Fallback for complex prose join rounds (e.g. "join two legs ... (40)") where expectedCount is explicit
+    // Fallback for complex prose join rounds (e.g. "join two legs ... (40)" or "(insert your hook ...) repeat x 45 times (45)")
     if (
       expectedCount !== undefined &&
       expectedCount > 0 &&
-      prevCount === 0 &&
-      /\bjoin\b/i.test(work) &&
+      /\b(?:join|insert\s+your\s+hook|line\s+up|attach|together)\b/i.test(work) &&
       stitches.reduce((s, o) => s + this.producedCount(o.kind), 0) !== expectedCount
     ) {
       stitches = Array.from({ length: expectedCount }, () => ({
@@ -607,9 +673,9 @@ export class AmigurumiParserService {
       const token = rawToken.trim().replace(/\.+$/, '').trim();
       if (!token) continue;
 
-      // Bracketed repeat: "(...) x 6", "(...) x 6 times", "(...) repeat 6 times", "[...] around", "(...) 6 times", "[...] * 6"
+      // Bracketed repeat: "(...) x 6", "(...) x 6 times", "(...) repeat x 5 times", "(...) repeat 6 times", "[...] around"
       const groupMatch = token.match(
-        /^[\[(](.+)[\])]\s*(?:(?:x|×|\*)\s*(\d+)(?:\s*times)?|(?:rep(?:eat)?\s+)?(\d+)\s*(?:times|x)|(?:rep(?:eat)?\s+)?(around|across))?$/i,
+        /^[\[(](.+)[\])]\s*(?:(?:rep(?:eat)?\s+)?(?:x|×|\*)\s*(\d+)(?:\s*times?)?|(?:rep(?:eat)?\s+)?(\d+)\s*(?:times?|x)|(?:rep(?:eat)?\s+)?(around|across))?$/i,
       );
       if (groupMatch) {
         const innerOps = this.parseExpression(
@@ -756,13 +822,13 @@ export class AmigurumiParserService {
         continue;
       }
 
-      // Compact tokens: "3 sc", "sc 3", "6 inc", "inc", "dec", "sc2tog", "15 inc3", "sl st"
+      // Compact tokens: "3 sc", "sc 3", "6 inc", "inc", "hdc-inc", "dc-dec", "Puff", "bo", "dec", "sc2tog", "sl st"
       const compactMatch = token.match(
-        /^(?:(\d+)\s*)?(inc3|inc|dec3|sc3tog|sc2tog|invdec|dec|sl\s*st|slst|hdc|dc|tr|sc|ch)(?:\s*(\d+))?$/i,
+        /^(?:(\d+)\s*)?(?:(?:sc|hdc|dc|tr)[- ](inc3|inc|dec3|dec)|(inc3|inc|dec3|sc3tog|sc2tog|invdec|dec|sl\s*st|slst|puff|bobble|popcorn|cluster|bo|pc|hdc|dc|tr|sc|ch))(?:\s*(\d+))?$/i,
       );
       if (compactMatch) {
-        const count = parseInt(compactMatch[1] || compactMatch[3] || '1', 10);
-        const kind = this.normalizeStitchKind(compactMatch[2]);
+        const count = parseInt(compactMatch[1] || compactMatch[4] || '1', 10);
+        const kind = this.normalizeStitchKind(compactMatch[2] || compactMatch[3]);
         for (let i = 0; i < count; i++) {
           result.push({ kind, loop: defaultLoop, color });
         }
@@ -833,7 +899,9 @@ export class AmigurumiParserService {
     if (k === 'dec3' || k === 'sc3tog') return 'dec3';
     if (k === 'slst') return 'slst';
     if (k === 'hdc') return 'hdc';
-    if (k === 'dc') return 'dc';
+    if (k === 'dc' || k === 'puff' || k === 'bobble' || k === 'popcorn' || k === 'cluster' || k === 'bo' || k === 'pc') {
+      return 'dc';
+    }
     if (k === 'tr') return 'tr';
     if (k === 'ch') return 'ch';
     return 'sc';
