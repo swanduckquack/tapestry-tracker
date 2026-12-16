@@ -1548,7 +1548,7 @@ export class AmigurumiViewportComponent implements AfterViewInit {
       if (use3DLoops) {
         const core = this.createUvCrochetMesh(graph, 0, graph.roundCount - 1, false, false, true);
         if (core) group.add(core);
-        const loops = this.createInstanced3DStitches(graph, graph.roundCount, 0);
+        const loops = this.createConnectedYarnMesh(graph, graph.roundCount, 0);
         if (loops) group.add(loops);
       } else {
         const mesh = this.createUvCrochetMesh(graph, 0, graph.roundCount - 1, useYarnTexture, false, false);
@@ -1584,9 +1584,9 @@ export class AmigurumiViewportComponent implements AfterViewInit {
       if (partialMesh) group.add(partialMesh);
     }
 
-    // 3. Real 3D instanced crocheted yarn-loop stitches for worked stitches
+    // 3. Real graph-connected 3D crocheted yarn loops for worked stitches
     if (use3DLoops) {
-      const loops = this.createInstanced3DStitches(graph, completedRounds, stitchInRound);
+      const loops = this.createConnectedYarnMesh(graph, completedRounds, stitchInRound);
       if (loops) group.add(loops);
     }
 
@@ -1642,7 +1642,7 @@ export class AmigurumiViewportComponent implements AfterViewInit {
   ): THREE.Mesh | null {
     const geom =
       graph.mode === 'round'
-        ? this.buildSmoothRoundGeometry(graph, minRound, maxRound, isInnerCore ? -0.14 : 0)
+        ? this.buildSmoothRoundGeometry(graph, minRound, maxRound, isInnerCore ? -0.07 : 0)
         : this.buildFlatRowGeometry(graph, minRound, maxRound);
 
     if (!geom) return null;
@@ -1662,7 +1662,7 @@ export class AmigurumiViewportComponent implements AfterViewInit {
     const mat = isInnerCore
       ? new THREE.MeshStandardMaterial({
           vertexColors: true,
-          color: new THREE.Color(0xdad2c9),
+          color: new THREE.Color(0xe6e2dd),
           roughness: 0.96,
           metalness: 0.0,
           side: THREE.DoubleSide,
@@ -1694,25 +1694,19 @@ export class AmigurumiViewportComponent implements AfterViewInit {
   }
 
   /**
-   * Renders real 3D crocheted yarn-loop stitches (3 curved intertwined yarn cords
-   * per stitch — NOT spheres and NOT flat wallpaper) instanced across all worked
-   * stitches, oriented along the surface tangent frame so every +1 Stitch visibly
-   * adds a real 3D stitch onto the rim.
+   * Renders true graph-connected 3D crocheted yarn strands into a single merged mesh:
+   * 1. Continuous braided top-chain strands flowing seamlessly around every worked round
+   *    (zero disconnected macaroni ends sticking out).
+   * 2. Real parent-to-child interlocking V/X stitch legs physically connecting each stitch
+   *    to its exact parent(s) in the round below (so increases split 1->2, decreases merge
+   *    2->1, and flares/domes stay smoothly connected with zero floating gaps).
    */
-  private createInstanced3DStitches(
+  private createConnectedYarnMesh(
     graph: StitchGraph,
     completedRounds: number,
     stitchInRound: number,
-  ): THREE.InstancedMesh | null {
+  ): THREE.Mesh | null {
     const roundsMap = this.groupNodesByRound(graph.nodes);
-    const workedNodes: {
-      node: StitchNode;
-      tangent: THREE.Vector3;
-      up: THREE.Vector3;
-      normal: THREE.Vector3;
-      widthScale: number;
-      heightScale: number;
-    }[] = [];
 
     const sortRound = (nodes: StitchNode[]) => {
       if (graph.mode !== 'round' || nodes.length < 2) return nodes;
@@ -1733,6 +1727,7 @@ export class AmigurumiViewportComponent implements AfterViewInit {
 
     const sortedRounds = new Map<number, StitchNode[]>();
     const roundInfo = new Map<number, { cx: number; cy: number; cz: number; radius: number }>();
+    const nodeById = new Map<number, StitchNode>();
     for (const [rIdx, list] of roundsMap.entries()) {
       const sorted = sortRound(list);
       sortedRounds.set(rIdx, sorted);
@@ -1740,6 +1735,7 @@ export class AmigurumiViewportComponent implements AfterViewInit {
       let cy = 0;
       let cz = 0;
       for (const n of sorted) {
+        nodeById.set(n.id, n);
         cx += n.x;
         cy += n.y;
         cz += n.z;
@@ -1752,19 +1748,30 @@ export class AmigurumiViewportComponent implements AfterViewInit {
       roundInfo.set(rIdx, { cx, cy, cz, radius });
     }
 
+    // Compute smooth surface frame (pos, tangent, up, normal, stepDist) for every node
+    interface NodeFrame {
+      node: StitchNode;
+      pos: THREE.Vector3;
+      tangent: THREE.Vector3;
+      up: THREE.Vector3;
+      normal: THREE.Vector3;
+      stepDist: number;
+    }
+    const frames = new Map<number, NodeFrame>();
+
+    let totalWorked = 0;
     for (let rIdx = 0; rIdx < graph.roundCount; rIdx++) {
       if (rIdx > completedRounds) break;
       const list = sortedRounds.get(rIdx);
       if (!list || list.length === 0) continue;
 
       const limit = rIdx < completedRounds ? list.length : Math.min(list.length, stitchInRound);
-      if (limit <= 0) continue;
+      totalWorked += limit;
 
       const curInfo = roundInfo.get(rIdx)!;
       const prevInfo = roundInfo.get(rIdx - 1);
       const nextInfo = roundInfo.get(rIdx + 1);
 
-      // Smooth meridian profile slope (dr, dy) independent of discrete stitch count changes!
       let dr = 0;
       let dy = 0.92;
       if (prevInfo && nextInfo) {
@@ -1777,11 +1784,9 @@ export class AmigurumiViewportComponent implements AfterViewInit {
         dr = curInfo.radius - prevInfo.radius;
         dy = curInfo.cy - prevInfo.cy;
       }
-      const rowHeight = Math.max(0.55, Math.hypot(dr, dy));
 
-      for (let i = 0; i < limit; i++) {
+      for (let i = 0; i < list.length; i++) {
         const n = list[i];
-
         let orthoTangent: THREE.Vector3;
         let orthoUp: THREE.Vector3;
         let normal: THREE.Vector3;
@@ -1794,18 +1799,13 @@ export class AmigurumiViewportComponent implements AfterViewInit {
           const radX = rx / rLen;
           const radZ = rz / rLen;
 
-          // Tangent along circle (counter-clockwise in XZ plane)
           orthoTangent = new THREE.Vector3(-radZ, 0, radX).normalize();
-          // Meridian up vector smoothly following the profile slope (never twisted by inc/dec!)
           orthoUp = new THREE.Vector3(radX * dr, dy, radZ * dr).normalize();
-          // Outward surface normal perpendicular to both tangent and meridian
           normal = new THREE.Vector3().crossVectors(orthoTangent, orthoUp).normalize();
-          // Ensure normal points outward from ring center
           if (normal.x * radX + normal.z * radZ < 0) {
             normal.negate();
             orthoTangent.negate();
           }
-
           stepDist = (2 * Math.PI * Math.max(0.3, curInfo.radius)) / Math.max(1, list.length);
         } else {
           const prevN = list[Math.max(0, i - 1)];
@@ -1827,131 +1827,304 @@ export class AmigurumiViewportComponent implements AfterViewInit {
               : 1.0;
         }
 
-        const isTightCap = list.length <= 6 || rIdx === 0 || rIdx === graph.roundCount - 1;
-        const wFactor = isTightCap ? 0.94 : 1.08;
-        const hFactor = isTightCap ? 0.94 : 1.08;
-
-        workedNodes.push({
+        frames.set(n.id, {
           node: n,
+          pos: new THREE.Vector3(n.x, n.y, n.z),
           tangent: orthoTangent,
           up: orthoUp,
           normal,
-          widthScale: Math.max(0.55, Math.min(1.35, stepDist * wFactor)),
-          heightScale: Math.max(0.55, Math.min(1.35, rowHeight * hFactor)),
+          stepDist: Math.max(0.42, Math.min(1.3, stepDist)),
         });
       }
     }
 
-    if (workedNodes.length === 0) return null;
+    if (totalWorked === 0) return null;
 
     const isFuzzy = graph.yarnStyle === 'fuzzy';
-    const compactDetail = workedNodes.length > 800;
-    const stitchGeom = this.build3DCrochetStitchGeometry(isFuzzy, compactDetail);
-    const stitchMat = new THREE.MeshPhysicalMaterial({
-      roughness: isFuzzy ? 0.94 : 0.82,
-      metalness: 0.0,
-      sheen: isFuzzy ? 0.9 : 0.4,
-      sheenRoughness: isFuzzy ? 0.65 : 0.78,
-      sheenColor: new THREE.Color(isFuzzy ? 0xfff5e8 : 0xf0e6da),
-    });
-
-    const inst = new THREE.InstancedMesh(stitchGeom, stitchMat, workedNodes.length);
-    inst.castShadow = true;
-    inst.receiveShadow = true;
-
-    const basis = new THREE.Matrix4();
-    const scaleMat = new THREE.Matrix4();
-    const fullMat = new THREE.Matrix4();
-    const color = new THREE.Color();
-
-    for (let i = 0; i < workedNodes.length; i++) {
-      const item = workedNodes[i];
-      const n = item.node;
-      basis.makeBasis(item.tangent, item.up, item.normal);
-      basis.setPosition(
-        n.x - item.normal.x * 0.05,
-        n.y - item.normal.y * 0.05,
-        n.z - item.normal.z * 0.05,
-      );
-      const zScale = n.roundIndex === 0 ? 0.72 : isFuzzy ? 1.05 : 0.92;
-      scaleMat.makeScale(item.widthScale, item.heightScale, zScale);
-      fullMat.multiplyMatrices(basis, scaleMat);
-      inst.setMatrixAt(i, fullMat);
-
-      // Subtle warm organic yarn-ply tonal variation per stitch
-      const tone = 0.95 + ((n.id * 31) % 9) * 0.011;
-      color.set(n.color).multiplyScalar(tone);
-      inst.setColorAt(i, color);
-    }
-
-    inst.instanceMatrix.needsUpdate = true;
-    if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
-    return inst;
-  }
-
-  /**
-   * Builds a single 3D crocheted amigurumi stitch (yarn-under X / intertwined V loops
-   * + curved top collar loop) by merging 3 curved TubeGeometry yarn strands.
-   */
-  private build3DCrochetStitchGeometry(isFuzzy: boolean, compactDetail = false): THREE.BufferGeometry {
-    const r = isFuzzy ? 0.17 : 0.145;
-    const tubularSegs = compactDetail ? 6 : 8;
-    const radialSegs = compactDetail ? 5 : 6;
-    // Tuck all strand tips deep inward (z = -0.18) into the inner plush core so no
-    // cut macaroni tube ends ever poke out on tight magic rings or curved caps.
-    const strands = [
-      // Left curved leg of crochet stitch
-      new THREE.CatmullRomCurve3([
-        new THREE.Vector3(-0.32, -0.44, -0.18),
-        new THREE.Vector3(-0.20, -0.12, 0.08),
-        new THREE.Vector3(0.05, 0.22, 0.05),
-        new THREE.Vector3(0.22, 0.42, -0.18),
-      ]),
-      // Right crossing leg (snugly weaves over left leg like real amigurumi sc)
-      new THREE.CatmullRomCurve3([
-        new THREE.Vector3(0.32, -0.44, -0.18),
-        new THREE.Vector3(0.18, -0.10, 0.12),
-        new THREE.Vector3(-0.07, 0.22, 0.09),
-        new THREE.Vector3(-0.22, 0.42, -0.18),
-      ]),
-      // Top arched chain/collar bar hugging the top of the stitch
-      new THREE.CatmullRomCurve3([
-        new THREE.Vector3(-0.44, 0.34, -0.18),
-        new THREE.Vector3(-0.15, 0.46, 0.11),
-        new THREE.Vector3(0.15, 0.46, 0.11),
-        new THREE.Vector3(0.44, 0.34, -0.18),
-      ]),
-    ];
+    const baseRadius = isFuzzy ? 0.165 : 0.138;
+    const radialSegs = totalWorked > 900 ? 4 : 5;
 
     const positions: number[] = [];
     const normals: number[] = [];
+    const colors: number[] = [];
     const indices: number[] = [];
-    let vertexOffset = 0;
+    const tmpColor = new THREE.Color();
 
-    for (const curve of strands) {
-      const tube = new THREE.TubeGeometry(curve, tubularSegs, r, radialSegs, false);
-      const posAttr = tube.getAttribute('position');
-      const normAttr = tube.getAttribute('normal');
-      const idxAttr = tube.getIndex();
+    const getStitchColor = (n: StitchNode): THREE.Color => {
+      const tone = 0.95 + ((n.id * 31) % 9) * 0.011;
+      return tmpColor.set(n.color).multiplyScalar(tone).clone();
+    };
 
-      for (let i = 0; i < posAttr.count; i++) {
-        positions.push(posAttr.getX(i), posAttr.getY(i), posAttr.getZ(i));
-        normals.push(normAttr.getX(i), normAttr.getY(i), normAttr.getZ(i));
-      }
-      if (idxAttr) {
-        for (let i = 0; i < idxAttr.count; i++) {
-          indices.push(idxAttr.getX(i) + vertexOffset);
+    const findNearestParent = (child: StitchNode, prevList: StitchNode[]): StitchNode => {
+      let best = prevList[0];
+      let bestD2 = Infinity;
+      for (const cand of prevList) {
+        const dx = cand.x - child.x;
+        const dy = cand.y - child.y;
+        const dz = cand.z - child.z;
+        const d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 < bestD2) {
+          bestD2 = d2;
+          best = cand;
         }
       }
-      vertexOffset += posAttr.count;
-      tube.dispose();
+      return best;
+    };
+
+    // Pass 1: Continuous braided top-chain strands flowing smoothly around every worked round
+    for (let rIdx = 0; rIdx < graph.roundCount; rIdx++) {
+      if (rIdx > completedRounds) break;
+      const list = sortedRounds.get(rIdx);
+      if (!list || list.length === 0) continue;
+
+      const limit = rIdx < completedRounds ? list.length : Math.min(list.length, stitchInRound);
+      if (limit < 2) continue;
+
+      const closed = graph.mode === 'round' && limit === list.length && limit >= 3;
+      const segCount = closed ? limit : limit - 1;
+      const frontPts: THREE.Vector3[] = [];
+      const backPts: THREE.Vector3[] = [];
+      const frontCols: THREE.Color[] = [];
+      const backCols: THREE.Color[] = [];
+
+      for (let i = 0; i < segCount; i++) {
+        const fA = frames.get(list[i].id)!;
+        const fB = frames.get(list[(i + 1) % limit].id)!;
+        const cA = getStitchColor(fA.node);
+        const cB = getStitchColor(fB.node);
+        const steps = 2;
+        for (let s = 0; s < steps; s++) {
+          const t = s / steps;
+          const p = fA.pos.clone().lerp(fB.pos, t);
+          const nrm = fA.normal.clone().lerp(fB.normal, t).normalize();
+          const up = fA.up.clone().lerp(fB.up, t).normalize();
+          const wave = Math.sin(t * Math.PI);
+          const col = cA.clone().lerp(cB, t);
+
+          // Front loop arches gently outward & up; back loop weaves counter-phase
+          frontPts.push(
+            p.clone().addScaledVector(nrm, -0.02 + wave * 0.085).addScaledVector(up, 0.04 + wave * 0.05),
+          );
+          backPts.push(
+            p.clone().addScaledVector(nrm, -0.05 + (1 - wave) * 0.06).addScaledVector(up, 0.01 - wave * 0.04),
+          );
+          frontCols.push(col);
+          backCols.push(col);
+        }
+      }
+      if (!closed) {
+        const fLast = frames.get(list[limit - 1].id)!;
+        const colLast = getStitchColor(fLast.node);
+        frontPts.push(fLast.pos.clone().addScaledVector(fLast.normal, -0.02));
+        backPts.push(fLast.pos.clone().addScaledVector(fLast.normal, -0.05));
+        frontCols.push(colLast);
+        backCols.push(colLast);
+      }
+
+      const chainRadius = baseRadius * 0.82;
+      this.appendTubeAlongPoints(frontPts, frontCols, chainRadius, radialSegs, closed, positions, normals, colors, indices);
+      this.appendTubeAlongPoints(backPts, backCols, chainRadius * 0.86, radialSegs, closed, positions, normals, colors, indices);
     }
 
-    const merged = new THREE.BufferGeometry();
-    merged.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-    merged.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
-    merged.setIndex(indices);
-    return merged;
+    // Pass 2: Real parent-to-child interlocking V/X yarn legs connecting round r to round r-1
+    for (let rIdx = 0; rIdx < graph.roundCount; rIdx++) {
+      if (rIdx > completedRounds) break;
+      const list = sortedRounds.get(rIdx);
+      if (!list || list.length === 0) continue;
+
+      const limit = rIdx < completedRounds ? list.length : Math.min(list.length, stitchInRound);
+      if (limit <= 0) continue;
+
+      const prevList = rIdx > 0 ? sortedRounds.get(rIdx - 1) : undefined;
+      const curInfo = roundInfo.get(rIdx)!;
+
+      for (let i = 0; i < limit; i++) {
+        const n = list[i];
+        const fC = frames.get(n.id)!;
+        const col = getStitchColor(n);
+        const legR = baseRadius * Math.min(1.05, Math.max(0.72, fC.stepDist * 0.92));
+        const halfW = Math.min(0.32, fC.stepDist * 0.27);
+        const isPuff = n.kind === 'dc' || n.kind === 'tr';
+        const archOut = isPuff ? 0.22 : isFuzzy ? 0.125 : 0.105;
+
+        if (rIdx === 0 || !prevList || prevList.length === 0) {
+          // Magic ring / foundation: connect cleanly from ring center outward to stitch rim
+          if (graph.mode === 'round' && list.length <= 16) {
+            const center = new THREE.Vector3(curInfo.cx, curInfo.cy - 0.04, curInfo.cz);
+            const mid = center.clone().lerp(fC.pos, 0.55).addScaledVector(fC.normal, archOut * 0.8);
+            const pts = [
+              center,
+              mid.clone().addScaledVector(fC.tangent, -halfW * 0.5),
+              fC.pos.clone().addScaledVector(fC.normal, -0.02),
+            ];
+            this.appendTubeAlongPoints(pts, [col, col, col], legR * 0.9, radialSegs, false, positions, normals, colors, indices);
+          }
+          continue;
+        }
+
+        // Resolve actual parent frame(s) in round r-1
+        const resolvedParents: NodeFrame[] = [];
+        for (const pid of n.parents) {
+          const pNode = nodeById.get(pid);
+          if (pNode && pNode.roundIndex === rIdx - 1) {
+            const pf = frames.get(pNode.id);
+            if (pf) resolvedParents.push(pf);
+          }
+        }
+        if (resolvedParents.length === 0) {
+          const nearest = findNearestParent(n, prevList);
+          const pf = frames.get(nearest.id);
+          if (pf) resolvedParents.push(pf);
+        }
+        if (resolvedParents.length === 0) continue;
+
+        const pLeftFrame = resolvedParents[0];
+        const pRightFrame = resolvedParents.length >= 2 ? resolvedParents[1] : resolvedParents[0];
+        const sameParent = pLeftFrame.node.id === pRightFrame.node.id;
+
+        const pHalfW = sameParent ? Math.min(0.28, pLeftFrame.stepDist * 0.24) : 0;
+
+        // Anchor points tucked smoothly into parent top-chain and child top-chain (zero loose ends!)
+        const startL = pLeftFrame.pos
+          .clone()
+          .addScaledVector(pLeftFrame.tangent, -pHalfW)
+          .addScaledVector(pLeftFrame.normal, -0.04);
+        const startR = pRightFrame.pos
+          .clone()
+          .addScaledVector(pRightFrame.tangent, pHalfW)
+          .addScaledVector(pRightFrame.normal, -0.04);
+
+        const endL = fC.pos
+          .clone()
+          .addScaledVector(fC.tangent, halfW * 0.55)
+          .addScaledVector(fC.normal, -0.03);
+        const endR = fC.pos
+          .clone()
+          .addScaledVector(fC.tangent, -halfW * 0.55)
+          .addScaledVector(fC.normal, -0.03);
+
+        const midNormL = pLeftFrame.normal.clone().add(fC.normal).normalize();
+        const midNormR = pRightFrame.normal.clone().add(fC.normal).normalize();
+
+        // Left crossing leg (tucked slightly behind right leg for authentic yarn-under X stitch)
+        const legL = [
+          startL,
+          startL.clone().lerp(endL, 0.34).addScaledVector(midNormL, archOut * 0.85).addScaledVector(fC.tangent, -halfW * 0.28),
+          startL.clone().lerp(endL, 0.68).addScaledVector(midNormL, archOut * 0.72).addScaledVector(fC.tangent, halfW * 0.14),
+          endL,
+        ];
+        // Right crossing leg (weaves slightly in front of left leg)
+        const legR_pts = [
+          startR,
+          startR.clone().lerp(endR, 0.34).addScaledVector(midNormR, archOut * 1.12).addScaledVector(fC.tangent, halfW * 0.28),
+          startR.clone().lerp(endR, 0.68).addScaledVector(midNormR, archOut * 0.96).addScaledVector(fC.tangent, -halfW * 0.14),
+          endR,
+        ];
+
+        const legCols = [col, col, col, col];
+        this.appendTubeAlongPoints(legL, legCols, legR * 0.9, radialSegs, false, positions, normals, colors, indices);
+        this.appendTubeAlongPoints(legR_pts, legCols, legR * 0.94, radialSegs, false, positions, normals, colors, indices);
+      }
+    }
+
+    if (positions.length === 0) return null;
+
+    const geom = new THREE.BufferGeometry();
+    geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geom.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+    geom.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    geom.setIndex(indices);
+
+    const mat = new THREE.MeshPhysicalMaterial({
+      vertexColors: true,
+      roughness: isFuzzy ? 0.94 : 0.84,
+      metalness: 0.0,
+      sheen: isFuzzy ? 0.88 : 0.42,
+      sheenRoughness: isFuzzy ? 0.66 : 0.78,
+      sheenColor: new THREE.Color(isFuzzy ? 0xfff5e8 : 0xf2e8dc),
+    });
+
+    const mesh = new THREE.Mesh(geom, mat);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    return mesh;
+  }
+
+  /**
+   * Fast parallel-transported tube builder that appends a smooth yarn strand
+   * directly into shared BufferGeometry arrays (zero intermediate TubeGeometry allocations).
+   */
+  private appendTubeAlongPoints(
+    pts: THREE.Vector3[],
+    cols: THREE.Color[],
+    radius: number,
+    radialSegs: number,
+    closed: boolean,
+    positions: number[],
+    normals: number[],
+    colors: number[],
+    indices: number[],
+  ): void {
+    const count = pts.length;
+    if (count < 2) return;
+
+    const baseVertex = positions.length / 3;
+    const tangent = new THREE.Vector3();
+    const prevTangent = new THREE.Vector3();
+    const normal = new THREE.Vector3();
+    const binormal = new THREE.Vector3();
+    const rotQuat = new THREE.Quaternion();
+
+    for (let i = 0; i < count; i++) {
+      const pPrev = i > 0 ? pts[i - 1] : closed ? pts[count - 1] : pts[0];
+      const pNext = i < count - 1 ? pts[i + 1] : closed ? pts[0] : pts[count - 1];
+      tangent.subVectors(pNext, pPrev);
+      if (tangent.lengthSq() < 1e-8) tangent.set(0, 1, 0);
+      else tangent.normalize();
+
+      if (i === 0) {
+        const up = Math.abs(tangent.y) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
+        normal.crossVectors(tangent, up).normalize();
+      } else {
+        rotQuat.setFromUnitVectors(prevTangent, tangent);
+        normal.applyQuaternion(rotQuat).normalize();
+      }
+      binormal.crossVectors(tangent, normal).normalize();
+      prevTangent.copy(tangent);
+
+      const p = pts[i];
+      const c = cols[i] ?? cols[0];
+      // Taper open strand ends slightly so they tuck cleanly into adjacent loops
+      const endTaper = !closed && (i === 0 || i === count - 1) ? 0.72 : 1.0;
+      const r = radius * endTaper;
+
+      for (let s = 0; s < radialSegs; s++) {
+        const ang = (s / radialSegs) * Math.PI * 2;
+        const cos = Math.cos(ang);
+        const sin = Math.sin(ang);
+        const nx = normal.x * cos + binormal.x * sin;
+        const ny = normal.y * cos + binormal.y * sin;
+        const nz = normal.z * cos + binormal.z * sin;
+        positions.push(p.x + nx * r, p.y + ny * r, p.z + nz * r);
+        normals.push(nx, ny, nz);
+        colors.push(c.r, c.g, c.b);
+      }
+    }
+
+    const ringCount = closed ? count : count - 1;
+    for (let i = 0; i < ringCount; i++) {
+      const a = baseVertex + i * radialSegs;
+      const b = baseVertex + ((i + 1) % count) * radialSegs;
+      for (let s = 0; s < radialSegs; s++) {
+        const sNext = (s + 1) % radialSegs;
+        const v00 = a + s;
+        const v01 = a + sNext;
+        const v10 = b + s;
+        const v11 = b + sNext;
+        indices.push(v00, v10, v01);
+        indices.push(v01, v10, v11);
+      }
+    }
   }
 
   /**
