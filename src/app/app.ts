@@ -5,6 +5,7 @@ import {
   effect,
   inject,
   signal,
+  viewChild,
 } from '@angular/core';
 import { AmigurumiStudioComponent } from './components/amigurumi-studio/amigurumi-studio.component';
 import { AuthSyncModalComponent } from './components/auth-sync/auth-sync-modal.component';
@@ -486,6 +487,7 @@ export class App {
   private readonly summarySvc = inject(SessionSummaryService);
   private readonly parser = inject(PdfParserService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly tapestryCanvas = viewChild(TapestryCanvasComponent);
 
   readonly appMode = signal<'tapestry' | 'amigurumi'>('amigurumi');
   readonly amigurumiImportSeq = signal(0);
@@ -549,16 +551,40 @@ export class App {
       this.voiceToastTimer = setTimeout(() => this.voiceToast.set(null), 1800);
 
       if (this.appMode() === 'tapestry' && this.store.activeProject()) {
+        const proj = this.store.activeProject()!;
+        const isRowStrip = proj.trackingMode === 'row-strip';
         if (cmd.type === 'next_stitch') {
-          if (cmd.count === 1 && this.store.activeProject()?.trackingMode !== 'row-strip') {
+          if (cmd.count === 1 && !isRowStrip && cmd.phrase === 'next') {
             this.store.completeCurrentSection();
           } else {
             this.store.advanceStitches(cmd.count);
           }
-        } else if (cmd.type === 'next_round') {
+        } else if (cmd.type === 'next_section') {
           this.store.completeCurrentSection();
+        } else if (cmd.type === 'next_round') {
+          const explicitRowOrRound = /\b(?:row|rows|round|rounds)\b/i.test(cmd.phrase);
+          if (isRowStrip || explicitRowOrRound) {
+            this.store.completeCurrentRow();
+          } else {
+            this.store.completeCurrentSection();
+          }
         } else if (cmd.type === 'undo') {
           this.store.undo();
+        } else if (cmd.type === 'camera' && cmd.cameraAction) {
+          const canvas = this.tapestryCanvas();
+          if (canvas) {
+            if (cmd.cameraAction === 'zoom_in') {
+              canvas.zoomBy(1.35);
+            } else if (cmd.cameraAction === 'zoom_out') {
+              canvas.zoomBy(0.74);
+            } else if (cmd.cameraAction === 'focus') {
+              canvas.centerOnActive();
+            } else if (cmd.cameraAction === 'reset') {
+              canvas.fitToView();
+            } else if (cmd.cameraAction === 'row_focus') {
+              canvas.toggleRowFocus();
+            }
+          }
         }
       }
     });

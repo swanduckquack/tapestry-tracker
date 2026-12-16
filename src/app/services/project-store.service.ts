@@ -245,6 +245,18 @@ export class ProjectStoreService {
     this.checkRowCompletion(project, prevCount, current.endIndex);
   }
 
+  completeCurrentRow(): void {
+    const project = this.activeProject();
+    if (!project) return;
+    const total = project.width * project.height;
+    if (project.completedCount >= total || project.width <= 0) return;
+    const nextRowEnd = Math.min(
+      total,
+      (Math.floor(project.completedCount / project.width) + 1) * project.width,
+    );
+    this.advanceToCount(nextRowEnd);
+  }
+
   advanceStitches(count: number): void {
     const project = this.activeProject();
     const sections = this.upcomingSections();

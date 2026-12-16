@@ -1572,10 +1572,7 @@ export class AmigurumiStudioComponent {
   );
   readonly progressMap = signal<Record<string, PartTrackProgress>>(this.loadSavedProgress());
   readonly undoStack = signal<{ partId: string; completedRounds: number; stitchInRound: number }[]>([]);
-  readonly cameraCommand = signal<{
-    action: CameraCommandType | 'back' | 'left' | 'toggle_ortho';
-    seq: number;
-  } | null>(null);
+  readonly cameraCommand = signal<{ action: CameraCommandType; seq: number } | null>(null);
   readonly modalAction = signal<{ action: 'grab' | 'rotate' | 'confirm' | 'cancel'; seq: number } | null>(null);
   private camCmdSeq = 0;
   private modalActionSeq = 0;
@@ -1804,7 +1801,7 @@ export class AmigurumiStudioComponent {
 
       if (cmd.type === 'next_stitch') {
         this.advanceStitches(cmd.count);
-      } else if (cmd.type === 'next_round') {
+      } else if (cmd.type === 'next_round' || cmd.type === 'next_section') {
         this.completeCurrentRound();
       } else if (cmd.type === 'undo') {
         this.stepBack();
@@ -2272,7 +2269,7 @@ export class AmigurumiStudioComponent {
     if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
 
     const key = event.key.toLowerCase();
-    const sendCam = (action: CameraCommandType | 'back' | 'left' | 'toggle_ortho') => {
+    const sendCam = (action: CameraCommandType) => {
       event.preventDefault();
       this.camCmdSeq++;
       this.cameraCommand.set({ action, seq: this.camCmdSeq });

@@ -25,11 +25,19 @@ describe('VoiceControlService', () => {
     ]);
 
     expect(svc.parseTokens(['next', 'round'], false).commands).toEqual([
-      { type: 'next_round', count: 1, phrase: 'next round', label: 'Done Round' },
+      { type: 'next_round', count: 1, phrase: 'next round', label: 'Done Row / Round' },
     ]);
 
     expect(svc.parseTokens(['done', 'row'], false).commands).toEqual([
-      { type: 'next_round', count: 1, phrase: 'done row', label: 'Done Round' },
+      { type: 'next_round', count: 1, phrase: 'done row', label: 'Done Row / Round' },
+    ]);
+
+    expect(svc.parseTokens(['next', 'section'], false).commands).toEqual([
+      { type: 'next_section', count: 1, phrase: 'next section', label: 'Done Section' },
+    ]);
+
+    expect(svc.parseTokens(['row', 'focus'], false).commands).toEqual([
+      { type: 'camera', count: 1, cameraAction: 'row_focus', phrase: 'row focus', label: 'Row Focus' },
     ]);
 
     expect(svc.parseTokens(['undo'], false).commands).toEqual([
@@ -53,11 +61,23 @@ describe('VoiceControlService', () => {
     ]);
 
     expect(svc.parseTokens(['focus'], false).commands).toEqual([
-      { type: 'camera', count: 1, cameraAction: 'focus', phrase: 'focus', label: 'Focus Round' },
+      { type: 'camera', count: 1, cameraAction: 'focus', phrase: 'focus', label: 'Focus' },
     ]);
 
     expect(svc.parseTokens(['done'], false).commands).toEqual([
-      { type: 'next_round', count: 1, phrase: 'done', label: 'Done Round' },
+      { type: 'next_round', count: 1, phrase: 'done', label: 'Done Row / Round' },
+    ]);
+
+    expect(svc.parseTokens(['back', 'view'], false).commands).toEqual([
+      { type: 'camera', count: 1, cameraAction: 'back', phrase: 'back view', label: 'Back View' },
+    ]);
+
+    expect(svc.parseTokens(['left', 'view'], false).commands).toEqual([
+      { type: 'camera', count: 1, cameraAction: 'left', phrase: 'left view', label: 'Left View' },
+    ]);
+
+    expect(svc.parseTokens(['ortho'], false).commands).toEqual([
+      { type: 'camera', count: 1, cameraAction: 'toggle_ortho', phrase: 'ortho', label: 'Ortho / Persp' },
     ]);
 
     expect(svc.parseTokens(['out'], false).commands).toEqual([

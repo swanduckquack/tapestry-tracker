@@ -12,11 +12,21 @@ export type CameraCommandType =
   | 'focus'
   | 'top'
   | 'front'
+  | 'back'
   | 'side'
+  | 'left'
   | 'bottom'
+  | 'toggle_ortho'
+  | 'row_focus'
   | 'reset';
 
-export type VoiceCommandType = 'next_stitch' | 'next_round' | 'undo' | 'stop' | 'camera';
+export type VoiceCommandType =
+  | 'next_stitch'
+  | 'next_section'
+  | 'next_round'
+  | 'undo'
+  | 'stop'
+  | 'camera';
 
 export interface VoiceCommand {
   type: VoiceCommandType;
@@ -93,10 +103,14 @@ const AMBIGUOUS_PREFIXES = new Set([
   'zoomed',
   'top',
   'front',
+  'back',
+  'left',
+  'right',
   'side',
   'bottom',
   'reset',
   'fit',
+  'row',
   'and',
   'on',
   'new',
@@ -105,9 +119,11 @@ const AMBIGUOUS_PREFIXES = new Set([
   'turn',
   'tilt',
   'look',
+  'toggle',
 ]);
 
-const ROUND_WORDS = new Set(['round', 'row', 'section', 'around', 'brown', 'ground', 'rows', 'rounds']);
+const ROUND_WORDS = new Set(['round', 'row', 'around', 'brown', 'ground', 'rows', 'rounds']);
+const SECTION_WORDS = new Set(['section', 'sections', 'chunk', 'block']);
 const NEXT_STITCH_WORDS = new Set([
   'next',
   'necks',
@@ -232,6 +248,36 @@ export class VoiceControlService {
         continue;
       }
 
+      // Complete section (Tapestry sections / general)
+      if (
+        ((w === 'next' || w === 'necks' || w === 'done' || w === 'finish' || w === 'complete' || w === 'new') &&
+          next !== undefined &&
+          SECTION_WORDS.has(next)) ||
+        (SECTION_WORDS.has(w) && (next === 'done' || next === 'complete' || next === 'over' || next === 'finished'))
+      ) {
+        commands.push({
+          type: 'next_section',
+          count: 1,
+          phrase: `${w} ${next}`,
+          label: 'Done Section',
+        });
+        i += 2;
+        continue;
+      }
+
+      // Row focus toggle ("row focus" / "focus row")
+      if ((w === 'row' && next === 'focus') || (w === 'focus' && next === 'row')) {
+        commands.push({
+          type: 'camera',
+          count: 1,
+          cameraAction: 'row_focus',
+          phrase: `${w} ${next}`,
+          label: 'Row Focus',
+        });
+        i += 2;
+        continue;
+      }
+
       // Complete round / row (2-word phrases first, then unambiguous single-word "done" / "round" / "row" / "finish")
       if (
         ((w === 'next' || w === 'necks' || w === 'done' || w === 'finish' || w === 'complete' || w === 'new') &&
@@ -243,7 +289,7 @@ export class VoiceControlService {
           type: 'next_round',
           count: 1,
           phrase: `${w} ${next}`,
-          label: 'Done Round',
+          label: 'Done Row / Round',
         });
         i += 2;
         continue;
@@ -254,7 +300,7 @@ export class VoiceControlService {
           type: 'next_round',
           count: 1,
           phrase: w,
-          label: 'Done Round',
+          label: 'Done Row / Round',
         });
         i += 1;
         continue;
@@ -313,6 +359,52 @@ export class VoiceControlService {
         continue;
       }
 
+      // Orthographic / Perspective toggle ("ortho", "orthographic", "perspective", "toggle ortho")
+      if (
+        w === 'ortho' ||
+        w === 'orthographic' ||
+        w === 'perspective' ||
+        (w === 'toggle' && (next === 'ortho' || next === 'orthographic' || next === 'perspective'))
+      ) {
+        const consumedCount = w === 'toggle' ? 2 : 1;
+        commands.push({
+          type: 'camera',
+          count: 1,
+          cameraAction: 'toggle_ortho',
+          phrase: words.slice(i, i + consumedCount).join(' '),
+          label: 'Ortho / Persp',
+        });
+        i += consumedCount;
+        continue;
+      }
+
+      // View presets: "top/front/back/side/left/right/bottom/reset/fit view|camera"
+      if (
+        (w === 'top' ||
+          w === 'front' ||
+          w === 'back' ||
+          w === 'side' ||
+          w === 'left' ||
+          w === 'right' ||
+          w === 'bottom' ||
+          w === 'reset' ||
+          w === 'fit') &&
+        (next === 'view' || next === 'camera')
+      ) {
+        const action: CameraCommandType =
+          w === 'fit' ? 'reset' : w === 'right' ? 'side' : (w as CameraCommandType);
+        const label = `${w[0].toUpperCase()}${w.slice(1)} View`;
+        commands.push({
+          type: 'camera',
+          count: 1,
+          cameraAction: action,
+          phrase: `${w} ${next}`,
+          label,
+        });
+        i += 2;
+        continue;
+      }
+
       if (w === 'left') {
         commands.push({ type: 'camera', count: 1, cameraAction: 'rotate_left', phrase: w, label: 'Rotate Left' });
         i += 1;
@@ -336,26 +428,9 @@ export class VoiceControlService {
           count: 1,
           cameraAction: 'focus',
           phrase: words.slice(i, i + consumedCount).join(' '),
-          label: 'Focus Round',
+          label: 'Focus',
         });
         i += consumedCount;
-        continue;
-      }
-
-      if (
-        (w === 'top' || w === 'front' || w === 'side' || w === 'bottom' || w === 'reset' || w === 'fit') &&
-        (next === 'view' || next === 'camera')
-      ) {
-        const action: CameraCommandType = w === 'fit' ? 'reset' : (w as CameraCommandType);
-        const label = `${w[0].toUpperCase()}${w.slice(1)} View`;
-        commands.push({
-          type: 'camera',
-          count: 1,
-          cameraAction: action,
-          phrase: `${w} ${next}`,
-          label,
-        });
-        i += 2;
         continue;
       }
 

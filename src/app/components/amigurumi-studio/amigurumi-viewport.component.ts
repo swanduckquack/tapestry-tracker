@@ -236,7 +236,7 @@ export class AmigurumiViewportComponent implements AfterViewInit {
   readonly trackingMode = input<boolean>(true);
   readonly progressByPart = input<Record<string, PartTrackProgress>>({});
   readonly autoFrameKey = input<string>('');
-  readonly cameraCommand = input<{ action: CameraCommandType | 'back' | 'left' | 'toggle_ortho'; seq: number } | null>(null);
+  readonly cameraCommand = input<{ action: CameraCommandType; seq: number } | null>(null);
   readonly assemblyMode = input<boolean>(false);
   readonly assemblyTransforms = input<AssemblyTransform[]>([]);
   readonly assemblyProps = input<AssemblyProp[]>([]);
@@ -700,10 +700,13 @@ export class AmigurumiViewportComponent implements AfterViewInit {
     animate();
   }
 
-  applyCameraCommand(action: CameraCommandType | 'back' | 'left' | 'toggle_ortho'): void {
+  applyCameraCommand(action: CameraCommandType): void {
     switch (action) {
       case 'toggle_ortho':
         this.toggleProjection();
+        break;
+      case 'row_focus':
+        this.focusActiveOrSelected();
         break;
       case 'zoom_in':
         this.zoomBy(0.62);
