@@ -276,6 +276,7 @@ export class AmigurumiViewportComponent implements AfterViewInit {
   private controls: OrbitControls | null = null;
   private transformControls: TransformControls | null = null;
   private assemblyObjects = new Map<string, THREE.Object3D>();
+  private assemblySelectionHelpers: THREE.Object3D[] = [];
   private isDraggingGizmo = false;
   private contentGroup: THREE.Group | null = null;
   private resizeObserver: ResizeObserver | null = null;
@@ -311,6 +312,21 @@ export class AmigurumiViewportComponent implements AfterViewInit {
   private pointerNdc = new THREE.Vector2();
 
   constructor() {
+    // Fast, zero-rebuild effect for gizmo mode & axis-lock changes
+    effect(() => {
+      const gMode = this.gizmoMode();
+      const lock = this.axisLock();
+      if (this.transformControls) {
+        this.transformControls.setMode(gMode);
+        this.transformControls.showX = lock === 'all' || lock.includes('x');
+        this.transformControls.showY = lock === 'all' || lock.includes('y');
+        this.transformControls.showZ = lock === 'all' || lock.includes('z');
+      }
+      if (this.modalTransform()) {
+        this.applyModalMouseDelta(this.lastPointerClient.x, this.lastPointerClient.y);
+      }
+    });
+
     effect(() => {
       const graphs = this.graphs();
       const mode = this.renderMode();
@@ -324,22 +340,8 @@ export class AmigurumiViewportComponent implements AfterViewInit {
       const props = this.assemblyProps();
       const sel = this.selectedAssembly();
       const multiSel = this.selectedAssemblies();
-      const gMode = this.gizmoMode();
-      const lock = this.axisLock();
 
       if (!this.scene || !this.contentGroup) return;
-
-      if (this.transformControls) {
-        this.transformControls.setMode(gMode);
-        this.transformControls.showX = lock === 'all' || lock.includes('x');
-        this.transformControls.showY = lock === 'all' || lock.includes('y');
-        this.transformControls.showZ = lock === 'all' || lock.includes('z');
-      }
-
-      // If Blender modal Grab/Rotate is active and user presses X/Y/Z, immediately re-apply on new axis
-      if (this.modalTransform()) {
-        this.applyModalMouseDelta(this.lastPointerClient.x, this.lastPointerClient.y);
-      }
 
       if (!this.isDraggingGizmo && !this.modalTransform()) {
         if (isAssembly) {
@@ -357,6 +359,7 @@ export class AmigurumiViewportComponent implements AfterViewInit {
         } else {
           this.transformControls?.detach();
           this.assemblyObjects.clear();
+          this.assemblySelectionHelpers = [];
           this.rebuildScene(graphs, mode, showDupes, ghost, tracking, progress);
         }
       }
@@ -1386,6 +1389,20 @@ export class AmigurumiViewportComponent implements AfterViewInit {
     }
   }
 
+  private disposeObject3D(root: THREE.Object3D): void {
+    root.traverse((obj) => {
+      if ((obj as THREE.Mesh).geometry) {
+        (obj as THREE.Mesh).geometry.dispose();
+      }
+      const mat = (obj as THREE.Mesh).material;
+      if (Array.isArray(mat)) {
+        mat.forEach((m) => m.dispose());
+      } else if (mat) {
+        mat.dispose();
+      }
+    });
+  }
+
   private rebuildAssemblyScene(
     graphs: StitchGraph[],
     transforms: AssemblyTransform[],
@@ -1398,11 +1415,21 @@ export class AmigurumiViewportComponent implements AfterViewInit {
     multiSelected: AssemblySelection[] = [],
   ): void {
     if (!this.contentGroup) return;
-    this.transformControls?.detach();
-    this.assemblyObjects.clear();
-    this.clearContentGroup();
+
+    // Clear old selection helpers without rebuilding piece geometry
+    for (const h of this.assemblySelectionHelpers) {
+      this.contentGroup.remove(h);
+      this.disposeObject3D(h);
+    }
+    this.assemblySelectionHelpers = [];
+
+    // If we just switched from Track Piece mode, clear non-assembly content first
+    if (this.assemblyObjects.size === 0 && this.contentGroup.children.length > 0) {
+      this.clearContentGroup();
+    }
 
     const graphByPartId = new Map(graphs.map((g) => [g.partId, g]));
+    const activeKeys = new Set<string>();
     const overallBox = new THREE.Box3();
 
     for (const tr of transforms) {
@@ -1410,52 +1437,95 @@ export class AmigurumiViewportComponent implements AfterViewInit {
       const baseGraph = graphByPartId.get(tr.partId);
       if (!baseGraph) continue;
 
-      const modGraph = this.assemblySvc.applyShapeModifiers(baseGraph, tr.flatten, tr.curve);
+      const key = `part:${tr.instanceId}`;
+      activeKeys.add(key);
+
       const prog = trackingMode
         ? (progressByPart[baseGraph.partId] ?? { completedRounds: 0, stitchInRound: 0 })
         : undefined;
+      const firstNode = baseGraph.nodes[0];
+      const geomSig = `${baseGraph.partId}|${baseGraph.nodes.length}|${baseGraph.yarnStyle}|${firstNode ? `${firstNode.color}:${firstNode.x.toFixed(2)},${firstNode.y.toFixed(2)}` : ''}|${mode}|${showGhostPreview}|${trackingMode}|${prog ? `${prog.completedRounds}:${prog.stitchInRound}` : 'full'}|${tr.flatten.toFixed(3)}|${tr.curve.toFixed(3)}`;
 
-      // Render real 3D crocheted yarn loops for ALL pieces (up to 4,000 stitches) so large
-      // bodies look just as rich and tactile as smaller plates/limbs — never flat or polygonal!
-      const useLightSurface = modGraph.nodes.length > 4000;
-      const innerGroup = this.buildPieceObject(
-        modGraph,
-        mode,
-        showGhostPreview,
-        prog,
-        useLightSurface,
-      );
+      let pieceGroup = this.assemblyObjects.get(key);
+      if (!pieceGroup || pieceGroup.userData['geomSig'] !== geomSig) {
+        if (pieceGroup) {
+          if (this.transformControls?.object === pieceGroup) {
+            this.transformControls.detach();
+          }
+          this.contentGroup.remove(pieceGroup);
+          this.disposeObject3D(pieceGroup);
+        }
 
-      // Always center the object's origin & gizmo pivot on its true 3D geometry center!
-      const localBox = new THREE.Box3().setFromObject(innerGroup);
-      const localCenter = new THREE.Vector3();
-      if (!localBox.isEmpty()) {
-        localBox.getCenter(localCenter);
-        innerGroup.position.sub(localCenter);
+        const modGraph = this.assemblySvc.applyShapeModifiers(baseGraph, tr.flatten, tr.curve);
+        const useLightSurface = modGraph.nodes.length > 4000;
+        const innerGroup = this.buildPieceObject(
+          modGraph,
+          mode,
+          showGhostPreview,
+          prog,
+          useLightSurface,
+        );
+
+        // Always center the object's origin & gizmo pivot on its true 3D geometry center!
+        const localBox = new THREE.Box3().setFromObject(innerGroup);
+        const localCenter = new THREE.Vector3();
+        if (!localBox.isEmpty()) {
+          localBox.getCenter(localCenter);
+          innerGroup.position.sub(localCenter);
+        }
+
+        pieceGroup = new THREE.Group();
+        pieceGroup.add(innerGroup);
+        pieceGroup.userData['assemblyInstanceId'] = tr.instanceId;
+        pieceGroup.userData['partId'] = tr.partId;
+        pieceGroup.userData['pivotOffset'] = localCenter.clone();
+        pieceGroup.userData['geomSig'] = geomSig;
+
+        this.contentGroup.add(pieceGroup);
+        this.assemblyObjects.set(key, pieceGroup);
       }
 
-      const pieceGroup = new THREE.Group();
-      pieceGroup.add(innerGroup);
-      pieceGroup.userData['assemblyInstanceId'] = tr.instanceId;
-      pieceGroup.userData['partId'] = tr.partId;
-      pieceGroup.userData['pivotOffset'] = localCenter.clone();
-      pieceGroup.position.set(tr.x + localCenter.x, tr.y + localCenter.y, tr.z + localCenter.z);
+      const pivotOffset = (pieceGroup.userData['pivotOffset'] as THREE.Vector3 | undefined) ?? new THREE.Vector3();
+      pieceGroup.position.set(tr.x + pivotOffset.x, tr.y + pivotOffset.y, tr.z + pivotOffset.z);
       pieceGroup.rotation.set(tr.rx, tr.ry, tr.rz);
-
-      this.contentGroup.add(pieceGroup);
-      this.assemblyObjects.set(`part:${tr.instanceId}`, pieceGroup);
       overallBox.expandByObject(pieceGroup);
     }
 
-    // Render accessory props (glossy Safety Eyes & fluffy Pom Poms)
+    // Render / reuse accessory props (glossy Safety Eyes & fluffy Pom Poms)
     for (const prop of props) {
       if (!prop.visible) continue;
-      const propObj = this.buildPropObject(prop);
-      propObj.userData['propId'] = prop.id;
+      const key = `prop:${prop.id}`;
+      activeKeys.add(key);
+      const propSig = `${prop.kind}|${prop.color}|${prop.radius}`;
+      let propObj = this.assemblyObjects.get(key);
+      if (!propObj || propObj.userData['geomSig'] !== propSig) {
+        if (propObj) {
+          if (this.transformControls?.object === propObj) {
+            this.transformControls.detach();
+          }
+          this.contentGroup.remove(propObj);
+          this.disposeObject3D(propObj);
+        }
+        propObj = this.buildPropObject(prop);
+        propObj.userData['propId'] = prop.id;
+        propObj.userData['geomSig'] = propSig;
+        this.contentGroup.add(propObj);
+        this.assemblyObjects.set(key, propObj);
+      }
       propObj.position.set(prop.x, prop.y, prop.z);
-      this.contentGroup.add(propObj);
-      this.assemblyObjects.set(`prop:${prop.id}`, propObj);
       overallBox.expandByObject(propObj);
+    }
+
+    // Remove hidden or deleted pieces/props
+    for (const [key, obj] of Array.from(this.assemblyObjects.entries())) {
+      if (!activeKeys.has(key)) {
+        if (this.transformControls?.object === obj) {
+          this.transformControls.detach();
+        }
+        this.contentGroup.remove(obj);
+        this.disposeObject3D(obj);
+        this.assemblyObjects.delete(key);
+      }
     }
 
     if (!overallBox.isEmpty()) {
@@ -1476,6 +1546,7 @@ export class AmigurumiViewportComponent implements AfterViewInit {
         if (obj) {
           const helper = new THREE.BoxHelper(obj, 0xe6a15c);
           this.contentGroup.add(helper);
+          this.assemblySelectionHelpers.push(helper);
         }
       }
     }
@@ -1484,9 +1555,11 @@ export class AmigurumiViewportComponent implements AfterViewInit {
     if (activeList.length === 1 && this.transformControls) {
       const only = activeList[0];
       const targetObj = this.assemblyObjects.get(`${only.kind}:${only.id}`);
-      if (targetObj) {
+      if (targetObj && this.transformControls.object !== targetObj) {
         this.transformControls.attach(targetObj);
       }
+    } else if (this.transformControls?.object) {
+      this.transformControls.detach();
     }
   }
 
@@ -1835,26 +1908,29 @@ export class AmigurumiViewportComponent implements AfterViewInit {
       }
     }
 
-    // Smooth each closed round gently (2 Laplacian passes) so spring-physics buckling
+    // Smooth each worked closed round gently (2 Laplacian passes) so spring-physics buckling
     // on rapid flares/rims never produces jagged sawtooth peaks or seam steps
     if (graph.mode === 'round') {
-      for (const [, list] of sortedRounds.entries()) {
+      for (const [rIdx, list] of sortedRounds.entries()) {
+        if (rIdx > completedRounds) continue;
         const len = list.length;
-        if (len < 4) continue;
+        if (len < 4 || !frames.has(list[0].id)) continue;
         for (let pass = 0; pass < 2; pass++) {
           const nextPos = list.map((n, i) => {
-            const pPrev = frames.get(list[(i - 1 + len) % len].id)!.pos;
-            const pCur = frames.get(n.id)!.pos;
-            const pNext = frames.get(list[(i + 1) % len].id)!.pos;
+            const fPrev = frames.get(list[(i - 1 + len) % len].id);
+            const fCur = frames.get(n.id);
+            const fNext = frames.get(list[(i + 1) % len].id);
+            if (!fPrev || !fCur || !fNext) return null;
             return new THREE.Vector3(
-              pCur.x * 0.56 + (pPrev.x + pNext.x) * 0.22,
-              pCur.y * 0.5 + (pPrev.y + pNext.y) * 0.25,
-              pCur.z * 0.56 + (pPrev.z + pNext.z) * 0.22,
+              fCur.pos.x * 0.56 + (fPrev.pos.x + fNext.pos.x) * 0.22,
+              fCur.pos.y * 0.5 + (fPrev.pos.y + fNext.pos.y) * 0.25,
+              fCur.pos.z * 0.56 + (fPrev.pos.z + fNext.pos.z) * 0.22,
             );
           });
           for (let i = 0; i < len; i++) {
             const f = frames.get(list[i].id);
-            if (f) f.pos.copy(nextPos[i]);
+            const np = nextPos[i];
+            if (f && np) f.pos.copy(np);
           }
         }
       }
@@ -1864,7 +1940,8 @@ export class AmigurumiViewportComponent implements AfterViewInit {
 
     const isFuzzy = graph.yarnStyle === 'fuzzy';
     // Adaptive tube detail for 60 FPS across small amigurumi & large general crochet pieces
-    const radialSegs = totalWorked <= 500 ? 6 : totalWorked <= 900 ? 5 : 4;
+    const radialSegs = totalWorked <= 350 ? 6 : totalWorked <= 750 ? 5 : 4;
+    const chainSteps = totalWorked > 450 ? 2 : 3;
 
     const positions: number[] = [];
     const normals: number[] = [];
@@ -1920,10 +1997,9 @@ export class AmigurumiViewportComponent implements AfterViewInit {
         const fB = frames.get(list[(i + 1) % limit].id)!;
         const cA = getStitchColor(fA.node);
         const cB = getStitchColor(fB.node);
-        // Smooth 3-step arc per stitch (eliminates sharp 0-1-0 sawtooth zig-zag spikes)
-        const steps = 3;
-        for (let s = 0; s < steps; s++) {
-          const t = s / steps;
+        // Smooth arc per stitch (adaptive 2-3 steps for 60 FPS on large bodies)
+        for (let s = 0; s < chainSteps; s++) {
+          const t = s / chainSteps;
           const p = fA.pos.clone().lerp(fB.pos, t);
           const nrm = fA.normal.clone().lerp(fB.normal, t).normalize();
           const up = fA.up.clone().lerp(fB.up, t).normalize();
