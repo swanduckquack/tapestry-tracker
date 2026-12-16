@@ -1835,6 +1835,31 @@ export class AmigurumiViewportComponent implements AfterViewInit {
       }
     }
 
+    // Smooth each closed round gently (2 Laplacian passes) so spring-physics buckling
+    // on rapid flares/rims never produces jagged sawtooth peaks or seam steps
+    if (graph.mode === 'round') {
+      for (const [, list] of sortedRounds.entries()) {
+        const len = list.length;
+        if (len < 4) continue;
+        for (let pass = 0; pass < 2; pass++) {
+          const nextPos = list.map((n, i) => {
+            const pPrev = frames.get(list[(i - 1 + len) % len].id)!.pos;
+            const pCur = frames.get(n.id)!.pos;
+            const pNext = frames.get(list[(i + 1) % len].id)!.pos;
+            return new THREE.Vector3(
+              pCur.x * 0.56 + (pPrev.x + pNext.x) * 0.22,
+              pCur.y * 0.5 + (pPrev.y + pNext.y) * 0.25,
+              pCur.z * 0.56 + (pPrev.z + pNext.z) * 0.22,
+            );
+          });
+          for (let i = 0; i < len; i++) {
+            const f = frames.get(list[i].id);
+            if (f) f.pos.copy(nextPos[i]);
+          }
+        }
+      }
+    }
+
     if (totalWorked === 0) return null;
 
     const isFuzzy = graph.yarnStyle === 'fuzzy';
@@ -1895,7 +1920,8 @@ export class AmigurumiViewportComponent implements AfterViewInit {
         const fB = frames.get(list[(i + 1) % limit].id)!;
         const cA = getStitchColor(fA.node);
         const cB = getStitchColor(fB.node);
-        const steps = 2;
+        // Smooth 3-step arc per stitch (eliminates sharp 0-1-0 sawtooth zig-zag spikes)
+        const steps = 3;
         for (let s = 0; s < steps; s++) {
           const t = s / steps;
           const p = fA.pos.clone().lerp(fB.pos, t);
@@ -1904,12 +1930,11 @@ export class AmigurumiViewportComponent implements AfterViewInit {
           const wave = Math.sin(t * Math.PI);
           const col = cA.clone().lerp(cB, t);
 
-          // Front loop & back loop weave tightly together into a realistic crochet V-chain braid
           frontPts.push(
-            p.clone().addScaledVector(nrm, 0.02 + wave * 0.065).addScaledVector(up, 0.03 + wave * 0.04),
+            p.clone().addScaledVector(nrm, 0.015 + wave * 0.035).addScaledVector(up, 0.015 + wave * 0.025),
           );
           backPts.push(
-            p.clone().addScaledVector(nrm, -0.06 + (1 - wave) * 0.05).addScaledVector(up, -0.01 - wave * 0.035),
+            p.clone().addScaledVector(nrm, -0.045 + (1 - wave) * 0.03).addScaledVector(up, -0.01 - wave * 0.02),
           );
           frontCols.push(col);
           backCols.push(col);
@@ -2128,28 +2153,47 @@ export class AmigurumiViewportComponent implements AfterViewInit {
     if (count < 2) return;
 
     const baseVertex = positions.length / 3;
-    const tangent = new THREE.Vector3();
-    const prevTangent = new THREE.Vector3();
-    const normal = new THREE.Vector3();
-    const binormal = new THREE.Vector3();
+    const tangents: THREE.Vector3[] = [];
+    const frameNormals: THREE.Vector3[] = [];
     const rotQuat = new THREE.Quaternion();
 
     for (let i = 0; i < count; i++) {
       const pPrev = i > 0 ? pts[i - 1] : closed ? pts[count - 1] : pts[0];
       const pNext = i < count - 1 ? pts[i + 1] : closed ? pts[0] : pts[count - 1];
-      tangent.subVectors(pNext, pPrev);
-      if (tangent.lengthSq() < 1e-8) tangent.set(0, 1, 0);
-      else tangent.normalize();
+      const t = new THREE.Vector3().subVectors(pNext, pPrev);
+      if (t.lengthSq() < 1e-8) t.set(0, 1, 0);
+      else t.normalize();
+      tangents.push(t);
 
       if (i === 0) {
-        const up = Math.abs(tangent.y) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
-        normal.crossVectors(tangent, up).normalize();
+        const up = Math.abs(t.y) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
+        frameNormals.push(new THREE.Vector3().crossVectors(t, up).normalize());
       } else {
-        rotQuat.setFromUnitVectors(prevTangent, tangent);
-        normal.applyQuaternion(rotQuat).normalize();
+        rotQuat.setFromUnitVectors(tangents[i - 1], t);
+        frameNormals.push(frameNormals[i - 1].clone().applyQuaternion(rotQuat).normalize());
       }
+    }
+
+    // Unwind holonomy twist on closed loops so the closing seam never pinches into a sharp bowtie
+    if (closed && count >= 3) {
+      rotQuat.setFromUnitVectors(tangents[count - 1], tangents[0]);
+      const endNormalAtStart = frameNormals[count - 1].clone().applyQuaternion(rotQuat).normalize();
+      const b0 = new THREE.Vector3().crossVectors(tangents[0], frameNormals[0]).normalize();
+      const twist = Math.atan2(endNormalAtStart.dot(b0), endNormalAtStart.dot(frameNormals[0]));
+      if (Math.abs(twist) > 1e-4) {
+        const q = new THREE.Quaternion();
+        for (let i = 1; i < count; i++) {
+          q.setFromAxisAngle(tangents[i], (-twist * i) / count);
+          frameNormals[i].applyQuaternion(q).normalize();
+        }
+      }
+    }
+
+    const binormal = new THREE.Vector3();
+    for (let i = 0; i < count; i++) {
+      const tangent = tangents[i];
+      const normal = frameNormals[i];
       binormal.crossVectors(tangent, normal).normalize();
-      prevTangent.copy(tangent);
 
       const p = pts[i];
       const c = cols[i] ?? cols[0];
