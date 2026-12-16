@@ -214,25 +214,48 @@ export class AmigurumiParserService {
     line: string,
     colorIdx: number,
   ): Omit<RawPartBlock, 'lines'> | null {
+    // Strip markdown links first
+    const cleanLine = line.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').trim();
+
+    // Handle glued prose + header like "First make two legs:Leg 2x:"
+    const gluedMatch = cleanLine.match(/:([A-Z][a-zA-Z0-9\s]{1,24}(?:\s+\d+x|\s+x\d+)?)\s*:$/);
+    if (gluedMatch && !this.looksLikeInstructionLine(gluedMatch[1])) {
+      return this.buildHeaderMeta(gluedMatch[1].trim(), colorIdx);
+    }
+
     // Explicit markdown header: # BODY (make 2, fuzzy, color: #fff)
-    const mdMatch = line.match(/^#{1,3}\s+(.+)$/);
+    const mdMatch = cleanLine.match(/^#{1,3}\s+(.+)$/);
     let candidate: string | null = mdMatch ? mdMatch[1].trim() : null;
 
-    // Bold header: **BODY** or ALL CAPS header without round/row keywords
+    // Bold header: **BODY**, ALL CAPS header, or Title Case header ending with ":" (e.g. "Head:", "Ears 2x:", "Hat brim:")
     if (!candidate) {
-      const boldMatch = line.match(/^\*\*(.+?)\*\*$/);
+      const boldMatch = cleanLine.match(/^\*\*(.+?)\*\*$/);
       if (boldMatch && !this.looksLikeInstructionLine(boldMatch[1])) {
         candidate = boldMatch[1].trim();
       } else if (
-        !this.looksLikeInstructionLine(line) &&
-        /^[A-Z][A-Z0-9\s/&:-]{1,36}(?:\s*\([^)]{1,32}\))?:?$/.test(line)
+        !this.looksLikeInstructionLine(cleanLine) &&
+        /^[A-Z][A-Z0-9\s/&:-]{1,36}(?:\s*\([^)]{1,32}\))?:?$/.test(cleanLine)
       ) {
-        candidate = line.replace(/:$/, '').trim();
+        candidate = cleanLine.replace(/:$/, '').trim();
+      } else if (
+        !this.looksLikeInstructionLine(cleanLine) &&
+        !/^(?:note|tip|subscribe|use|change|fasten|stuff|sew|insert|finish|put|continue|in the|wrap|flatten)\b/i.test(
+          cleanLine,
+        ) &&
+        /^[A-Z][a-zA-Z0-9\s/&()-]{1,30}:$/.test(cleanLine)
+      ) {
+        candidate = cleanLine.replace(/:$/, '').trim();
       }
     }
 
     if (!candidate) return null;
+    return this.buildHeaderMeta(candidate, colorIdx);
+  }
 
+  private buildHeaderMeta(
+    candidate: string,
+    colorIdx: number,
+  ): Omit<RawPartBlock, 'lines'> {
     let quantity = 1;
     let yarnStyle: YarnStyle = 'smooth';
     let defaultColor = DEFAULT_PART_PALETTE[colorIdx % DEFAULT_PART_PALETTE.length];
@@ -251,10 +274,11 @@ export class AmigurumiParserService {
       defaultColor = extractedColor;
     }
 
-    // Clean parenthetical metadata from display name
+    // Clean parenthetical metadata & trailing "2x" from display name
     const cleanName = candidate
       .replace(/\([^)]*\)/g, '')
       .replace(/\[[^\]]*\]/g, '')
+      .replace(/\b(?:\d+\s*x|x\s*\d+)\b/gi, '')
       .replace(/:$/, '')
       .trim();
 
@@ -267,7 +291,7 @@ export class AmigurumiParserService {
   }
 
   private looksLikeInstructionLine(line: string): boolean {
-    return /^(?:rounds?|rows?|r|foundation|ch)\s*\d*/i.test(line.trim());
+    return /^(?:rounds?|rnds?|rows?|r|foundation|ch)\s*\d*/i.test(line.trim());
   }
 
   private parsePartBlock(block: RawPartBlock, blockIndex: number): ParsedPart {
@@ -275,11 +299,32 @@ export class AmigurumiParserService {
     const warnings: string[] = [];
     let partMode: 'round' | 'row' = 'round';
     let prevCount = 0;
+    let partDefaultColor = block.defaultColor;
     let activeColor = block.defaultColor;
 
-    for (const rawLine of block.lines) {
-      // Skip purely descriptive notes like "Fasten off..." or "Stuff firmly..."
-      if (/^(?:fasten off|stuff|sew|weave in|insert|note:|finish stuffing)/i.test(rawLine)) {
+    for (const origLine of block.lines) {
+      // Strip markdown links [text](url) -> text
+      const rawLine = origLine.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').trim();
+
+      // Handle yarn color directive lines: "Use beige yarn", "Change to white yarn(...)"
+      const yarnColorMatch = rawLine.match(/^(?:use|change\s+to|switch\s+to)\s+([a-zA-Z\s]+?)\s+yarn\b/i);
+      if (yarnColorMatch) {
+        const key = yarnColorMatch[1].trim().toLowerCase().replace(/\s+/g, '');
+        if (NAMED_COLORS[key]) {
+          activeColor = NAMED_COLORS[key];
+          if (rounds.length === 0) {
+            partDefaultColor = activeColor;
+          }
+        }
+        continue;
+      }
+
+      // Skip purely descriptive notes, assembly prose, and blog newsletter/ad banners
+      if (
+        /^(?:fasten|stuff|sew|weave in|insert|note:|finish|put |subscribe|get updates|we use your|first make|in the next|continue to|wrap yarn|flatten|or use|cut )/i.test(
+          rawLine,
+        )
+      ) {
         continue;
       }
 
@@ -294,9 +339,9 @@ export class AmigurumiParserService {
         .replace(/\[#[0-9a-f]{3,6}\]/gi, '')
         .trim();
 
-      // Match prefix: Round 1:, Rounds 4-45:, R4-45:, Row 2-4:, Foundation:
+      // Match prefix: Round 1:, Rnd 1:, Rnd 12-14:, Rounds 4-45:, R4-45:, Row 2-4:, Foundation:
       const prefixMatch = cleanedLine.match(
-        /^(?:(rounds?|r)|(rows?)|(foundation))\s*(\d+)?(?:\s*[-–—to]+\s*(\d+))?\s*[:.]\s*(.+)$/i,
+        /^(?:(rounds?|rnds?|r)|(rows?)|(foundation))\s*(\d+)?(?:\s*[-–—to]+\s*(\d+))?\s*[:.]\s*(.+)$/i,
       );
 
       let mode: 'round' | 'row' = partMode;
@@ -366,7 +411,7 @@ export class AmigurumiParserService {
       id: `${block.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${blockIndex}`,
       name: block.name,
       quantity: block.quantity,
-      defaultColor: block.defaultColor,
+      defaultColor: partDefaultColor,
       yarnStyle: block.yarnStyle,
       mode: partMode,
       rounds,
@@ -410,10 +455,13 @@ export class AmigurumiParserService {
       work = work.replace(/\b(?:in\s+)?(?:flo|front\s+loop\s+only)\b/gi, '').trim();
     }
 
-    // Strip leading turning chain on flat rows: "ch 1, turn,"
+    // Strip leading/trailing turning chains & row start phrases on flat rows:
+    // "ch 1, turn,", "Start in second ch from hook,", trailing ", ch 1, turn"
     if (mode === 'row' && !isFoundation) {
+      work = work.replace(/^start\s+in\s+(?:the\s+)?(?:second|2nd)\s+ch\s+from\s+hook\s*,?\s*/i, '').trim();
       work = work.replace(/^ch\s+\d+\s*,?\s*turn\s*,?\s*/i, '').trim();
       work = work.replace(/^turn\s*,?\s*/i, '').trim();
+      work = work.replace(/,?\s*ch\s+\d+\s*,?\s*turn\s*$/i, '').trim();
     }
 
     // Special case: "Ch 2, 4 sc into first ch" (mini magic ring start)
@@ -431,10 +479,11 @@ export class AmigurumiParserService {
       return this.makeRound(roundNumber, rawLine, mode, stitches, expectedCount, color, isFoundation);
     }
 
-    // Special case: Magic ring "6 sc into magic ring" / "6 sc in MR" / "MR 6"
+    // Special case: Magic ring "start 6 sc in a magic ring" / "6 sc into magic ring" / "6 sc in MR" / "MR 6"
+    const mrWork = work.replace(/^start\s+/i, '').trim();
     const mrMatch =
-      work.match(/^(\d+)\s*(sc|hdc|dc)\s+(?:in|into)\s+(?:a\s+)?(?:magic\s+(?:ring|circle)|mr|mc)\b/i) ??
-      work.match(/^(?:magic\s+(?:ring|circle)|mr|mc)\s*[:,-]?\s*(\d+)\s*(sc|hdc|dc)?/i);
+      mrWork.match(/^(\d+)\s*(sc|hdc|dc)\s+(?:in|into)\s+(?:a\s+)?(?:magic\s+(?:ring|circle)|mr|mc)\b/i) ??
+      mrWork.match(/^(?:magic\s+(?:ring|circle)|mr|mc)\s*[:,-]?\s*(\d+)\s*(sc|hdc|dc)?/i);
     if (mrMatch) {
       const count = parseInt(mrMatch[1], 10);
       const kind = this.normalizeStitchKind(mrMatch[2] || 'sc');
@@ -462,7 +511,22 @@ export class AmigurumiParserService {
 
     // Parse general stitch expressions with optional repeat brackets:
     // e.g. "[2 sc in next st, sc in next 3 st] around" or "(2 sc, inc) x 6"
-    const stitches = this.parseExpression(work, prevCount, expectedCount, defaultLoop, color);
+    let stitches = this.parseExpression(work, prevCount, expectedCount, defaultLoop, color);
+
+    // Fallback for complex prose join rounds (e.g. "join two legs ... (40)") where expectedCount is explicit
+    if (
+      expectedCount !== undefined &&
+      expectedCount > 0 &&
+      prevCount === 0 &&
+      /\bjoin\b/i.test(work) &&
+      stitches.reduce((s, o) => s + this.producedCount(o.kind), 0) !== expectedCount
+    ) {
+      stitches = Array.from({ length: expectedCount }, () => ({
+        kind: 'sc' as StitchKind,
+        loop: defaultLoop,
+        color,
+      }));
+    }
 
     return this.makeRound(roundNumber, rawLine, mode, stitches, expectedCount, color, isFoundation);
   }
@@ -481,9 +545,9 @@ export class AmigurumiParserService {
       const token = rawToken.trim().replace(/\.+$/, '').trim();
       if (!token) continue;
 
-      // Bracketed repeat: "(...) x 6", "[...] around", "(...) 6 times", "[...] * 6"
+      // Bracketed repeat: "(...) x 6", "(...) repeat 6 times", "[...] around", "(...) 6 times", "[...] * 6"
       const groupMatch = token.match(
-        /^[\[(](.+)[\])]\s*(?:(?:x|\*)\s*(\d+)|(\d+)\s*(?:times|x)|(?:repeat\s+)?(around|across))?$/i,
+        /^[\[(](.+)[\])]\s*(?:(?:x|\*)\s*(\d+)|(?:repeat\s+)?(\d+)\s*(?:times|x)|(?:repeat\s+)?(around|across))?$/i,
       );
       if (groupMatch) {
         const innerOps = this.parseExpression(
@@ -567,9 +631,44 @@ export class AmigurumiParserService {
         continue;
       }
 
+      // "sc in all 54 st" / "sc in all 18 sts"
+      const inAllMatch = token.match(/^(sc|hdc|dc|tr)\s+in\s+all\s+(\d+)\s*(?:sts?|stitches?)?$/i);
+      if (inAllMatch) {
+        const kind = this.normalizeStitchKind(inAllMatch[1]);
+        const count = parseInt(inAllMatch[2], 10);
+        for (let i = 0; i < count; i++) {
+          result.push({ kind, loop: defaultLoop, color });
+        }
+        continue;
+      }
+
+      // "inc 6 times" / "dec 6 times" / "inc 8 times"
+      const timesMatch = token.match(/^(inc3|inc|dec3|sc3tog|sc2tog|invdec|dec|sc|hdc|dc|tr)\s+(\d+)\s*times$/i);
+      if (timesMatch) {
+        const kind = this.normalizeStitchKind(timesMatch[1]);
+        const count = parseInt(timesMatch[2], 10);
+        for (let i = 0; i < count; i++) {
+          result.push({ kind, loop: defaultLoop, color });
+        }
+        continue;
+      }
+
+      // "inc in next st" / "inc in next 3 st" / "dec in next st"
+      const incDecInNextMatch = token.match(
+        /^(inc3|inc|dec3|sc3tog|sc2tog|invdec|dec)\s+in\s+(?:the\s+)?next\s*(?:(\d+)\s*)?(?:sts?|stitches?)?$/i,
+      );
+      if (incDecInNextMatch) {
+        const kind = this.normalizeStitchKind(incDecInNextMatch[1]);
+        const count = incDecInNextMatch[2] ? parseInt(incDecInNextMatch[2], 10) : 1;
+        for (let i = 0; i < count; i++) {
+          result.push({ kind, loop: defaultLoop, color });
+        }
+        continue;
+      }
+
       // "sc in next 3 st" / "sc in next st"
       const inNextMatch = token.match(
-        /^(sc|hdc|dc|tr|sl\s*st|slst)\s+in\s+(?:the\s+)?next\s*(?:(\d+)\s*)?(?:sts?|stitches?|ch)?/i,
+        /^(sc|hdc|dc|tr|sl\s*st|slst)\s+in\s+(?:the\s+)?next\s*(?:(\d+)\s*)?(?:sts?|stitches?|sc|ch)?/i,
       );
       if (inNextMatch) {
         const kind = this.normalizeStitchKind(inNextMatch[1]);

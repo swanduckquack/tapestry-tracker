@@ -12,8 +12,16 @@ import {
 } from '@angular/core';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import {
+  AssemblyProp,
+  AssemblySelection,
+  AssemblyTransform,
+  GizmoMode,
+} from '../../models/amigurumi-assembly.model';
 import { RenderMode, StitchGraph, StitchKind, StitchNode } from '../../models/amigurumi.model';
+import { AmigurumiAssemblyService } from '../../services/amigurumi-assembly.service';
 import { CameraCommandType } from '../../services/voice-control.service';
 
 export interface PartTrackProgress {
@@ -153,15 +161,35 @@ export class AmigurumiViewportComponent implements AfterViewInit {
   readonly progressByPart = input<Record<string, PartTrackProgress>>({});
   readonly autoFrameKey = input<string>('');
   readonly cameraCommand = input<{ action: CameraCommandType; seq: number } | null>(null);
+  readonly assemblyMode = input<boolean>(false);
+  readonly assemblyTransforms = input<AssemblyTransform[]>([]);
+  readonly assemblyProps = input<AssemblyProp[]>([]);
+  readonly selectedAssembly = input<AssemblySelection | null>(null);
+  readonly gizmoMode = input<GizmoMode>('translate');
   readonly partClicked = output<string>();
+  readonly assemblySelected = output<AssemblySelection | null>();
+  readonly assemblyTransformChanged = output<{
+    instanceId: string;
+    x: number;
+    y: number;
+    z: number;
+    rx: number;
+    ry: number;
+    rz: number;
+  }>();
+  readonly propTransformChanged = output<{ propId: string; x: number; y: number; z: number }>();
 
   private readonly canvasHost = viewChild.required<ElementRef<HTMLDivElement>>('canvasHost');
   private readonly destroyRef = inject(DestroyRef);
+  private readonly assemblySvc = inject(AmigurumiAssemblyService);
 
   private renderer: THREE.WebGLRenderer | null = null;
   private scene: THREE.Scene | null = null;
   private camera: THREE.PerspectiveCamera | null = null;
   private controls: OrbitControls | null = null;
+  private transformControls: TransformControls | null = null;
+  private assemblyObjects = new Map<string, THREE.Object3D>();
+  private isDraggingGizmo = false;
   private contentGroup: THREE.Group | null = null;
   private resizeObserver: ResizeObserver | null = null;
   private animFrameId = 0;
@@ -201,10 +229,27 @@ export class AmigurumiViewportComponent implements AfterViewInit {
       const tracking = this.trackingMode();
       const progress = this.progressByPart();
       const frameKey = this.autoFrameKey();
+      const isAssembly = this.assemblyMode();
+      const transforms = this.assemblyTransforms();
+      const props = this.assemblyProps();
+      const sel = this.selectedAssembly();
+      const gMode = this.gizmoMode();
 
       if (!this.scene || !this.contentGroup) return;
 
-      this.rebuildScene(graphs, mode, showDupes, ghost, tracking, progress);
+      if (this.transformControls) {
+        this.transformControls.setMode(gMode);
+      }
+
+      if (!this.isDraggingGizmo) {
+        if (isAssembly) {
+          this.rebuildAssemblyScene(graphs, transforms, props, mode, ghost, tracking, progress, sel);
+        } else {
+          this.transformControls?.detach();
+          this.assemblyObjects.clear();
+          this.rebuildScene(graphs, mode, showDupes, ghost, tracking, progress);
+        }
+      }
 
       if (frameKey !== this.lastAutoFrameKey) {
         this.lastAutoFrameKey = frameKey;
@@ -222,6 +267,8 @@ export class AmigurumiViewportComponent implements AfterViewInit {
     this.destroyRef.onDestroy(() => {
       cancelAnimationFrame(this.animFrameId);
       this.resizeObserver?.disconnect();
+      this.transformControls?.detach();
+      this.transformControls?.dispose();
       this.controls?.dispose();
       this.clearContentGroup();
       this.stitchColorTex?.dispose();
@@ -305,6 +352,27 @@ export class AmigurumiViewportComponent implements AfterViewInit {
     });
     this.controls = controls;
 
+    // 3D TransformControls gizmo for interactive Assembly Mode
+    const tControls = new TransformControls(camera, renderer.domElement);
+    tControls.setSize(0.75);
+    tControls.addEventListener('dragging-changed', (ev) => {
+      const dragging = Boolean(ev.value);
+      this.isDraggingGizmo = dragging;
+      if (this.controls) {
+        this.controls.enabled = !dragging;
+      }
+      if (!dragging) {
+        this.emitActiveGizmoTransform();
+      }
+    });
+    tControls.addEventListener('objectChange', () => {
+      if (this.isDraggingGizmo) {
+        this.emitActiveGizmoTransform();
+      }
+    });
+    scene.add(tControls.getHelper());
+    this.transformControls = tControls;
+
     // Side-raking 3-point studio lighting (NOT front camera-flash!) so white yarn
     // gets real warm highlight-to-shadow 3D modeling across every single stitch
     const hemi = new THREE.HemisphereLight(0xfff5e8, 0x1a1512, 0.28);
@@ -370,14 +438,27 @@ export class AmigurumiViewportComponent implements AfterViewInit {
     });
     this.resizeObserver.observe(host);
 
-    this.rebuildScene(
-      this.graphs(),
-      this.renderMode(),
-      this.showDuplicates(),
-      this.showGhostPreview(),
-      this.trackingMode(),
-      this.progressByPart(),
-    );
+    if (this.assemblyMode()) {
+      this.rebuildAssemblyScene(
+        this.graphs(),
+        this.assemblyTransforms(),
+        this.assemblyProps(),
+        this.renderMode(),
+        this.showGhostPreview(),
+        this.trackingMode(),
+        this.progressByPart(),
+        this.selectedAssembly(),
+      );
+    } else {
+      this.rebuildScene(
+        this.graphs(),
+        this.renderMode(),
+        this.showDuplicates(),
+        this.showGhostPreview(),
+        this.trackingMode(),
+        this.progressByPart(),
+      );
+    }
     this.lastAutoFrameKey = this.autoFrameKey();
     this.resetCamera();
 
@@ -557,13 +638,63 @@ export class AmigurumiViewportComponent implements AfterViewInit {
     }
   }
 
+  private emitActiveGizmoTransform(): void {
+    const obj = this.transformControls?.object;
+    if (!obj) return;
+    const round2 = (v: number) => Math.round(v * 100) / 100;
+    if (obj.userData['assemblyInstanceId']) {
+      this.assemblyTransformChanged.emit({
+        instanceId: obj.userData['assemblyInstanceId'] as string,
+        x: round2(obj.position.x),
+        y: round2(obj.position.y),
+        z: round2(obj.position.z),
+        rx: round2(obj.rotation.x),
+        ry: round2(obj.rotation.y),
+        rz: round2(obj.rotation.z),
+      });
+    } else if (obj.userData['propId']) {
+      this.propTransformChanged.emit({
+        propId: obj.userData['propId'] as string,
+        x: round2(obj.position.x),
+        y: round2(obj.position.y),
+        z: round2(obj.position.z),
+      });
+    }
+  }
+
   private handleCanvasClick(ev: PointerEvent): void {
-    if (!this.renderer || !this.camera || !this.contentGroup) return;
+    if (!this.renderer || !this.camera || !this.contentGroup || this.isDraggingGizmo) return;
     const rect = this.renderer.domElement.getBoundingClientRect();
     this.pointerNdc.x = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
     this.pointerNdc.y = -((ev.clientY - rect.top) / rect.height) * 2 + 1;
     this.raycaster.setFromCamera(this.pointerNdc, this.camera);
     const hits = this.raycaster.intersectObjects(this.contentGroup.children, true);
+
+    if (this.assemblyMode()) {
+      for (const hit of hits) {
+        let obj: THREE.Object3D | null = hit.object;
+        while (obj) {
+          if (obj.userData?.['assemblyInstanceId']) {
+            this.assemblySelected.emit({
+              kind: 'part',
+              id: obj.userData['assemblyInstanceId'] as string,
+            });
+            return;
+          }
+          if (obj.userData?.['propId']) {
+            this.assemblySelected.emit({
+              kind: 'prop',
+              id: obj.userData['propId'] as string,
+            });
+            return;
+          }
+          obj = obj.parent;
+        }
+      }
+      this.assemblySelected.emit(null);
+      return;
+    }
+
     for (const hit of hits) {
       let obj: THREE.Object3D | null = hit.object;
       while (obj) {
@@ -704,11 +835,120 @@ export class AmigurumiViewportComponent implements AfterViewInit {
     }
   }
 
+  private rebuildAssemblyScene(
+    graphs: StitchGraph[],
+    transforms: AssemblyTransform[],
+    props: AssemblyProp[],
+    mode: RenderMode,
+    showGhostPreview: boolean,
+    trackingMode: boolean,
+    progressByPart: Record<string, PartTrackProgress>,
+    selected: AssemblySelection | null,
+  ): void {
+    if (!this.contentGroup) return;
+    this.transformControls?.detach();
+    this.assemblyObjects.clear();
+    this.clearContentGroup();
+
+    const graphByPartId = new Map(graphs.map((g) => [g.partId, g]));
+    const overallBox = new THREE.Box3();
+
+    for (const tr of transforms) {
+      if (!tr.visible) continue;
+      const baseGraph = graphByPartId.get(tr.partId);
+      if (!baseGraph) continue;
+
+      const modGraph = this.assemblySvc.applyShapeModifiers(baseGraph, tr.flatten, tr.curve);
+      const prog = trackingMode
+        ? (progressByPart[baseGraph.partId] ?? { completedRounds: 0, stitchInRound: 0 })
+        : undefined;
+
+      // Keep multi-part assembly 60fps: use UV crochet normal-mapped plush for dense pieces (>700 sts)
+      const useLightSurface = modGraph.nodes.length > 700;
+      const pieceGroup = this.buildPieceObject(
+        modGraph,
+        mode,
+        showGhostPreview,
+        prog,
+        useLightSurface,
+      );
+      pieceGroup.userData['assemblyInstanceId'] = tr.instanceId;
+      pieceGroup.userData['partId'] = tr.partId;
+      pieceGroup.position.set(tr.x, tr.y, tr.z);
+      pieceGroup.rotation.set(tr.rx, tr.ry, tr.rz);
+
+      this.contentGroup.add(pieceGroup);
+      this.assemblyObjects.set(`part:${tr.instanceId}`, pieceGroup);
+      overallBox.expandByObject(pieceGroup);
+    }
+
+    // Render accessory props (glossy Safety Eyes & fluffy Pom Poms)
+    for (const prop of props) {
+      if (!prop.visible) continue;
+      const propObj = this.buildPropObject(prop);
+      propObj.userData['propId'] = prop.id;
+      propObj.position.set(prop.x, prop.y, prop.z);
+      this.contentGroup.add(propObj);
+      this.assemblyObjects.set(`prop:${prop.id}`, propObj);
+      overallBox.expandByObject(propObj);
+    }
+
+    if (!overallBox.isEmpty()) {
+      const sphere = new THREE.Sphere();
+      overallBox.getBoundingSphere(sphere);
+      this.sceneCenter.copy(sphere.center);
+      this.sceneRadius = Math.max(4, sphere.radius);
+      this.activeFocusPoint.copy(sphere.center);
+      this.activeFocusRadius = Math.max(3, sphere.radius * 0.65);
+    }
+
+    // Attach 3D TransformControls gizmo to selected piece or prop
+    if (selected && this.transformControls) {
+      const key = `${selected.kind}:${selected.id}`;
+      const targetObj = this.assemblyObjects.get(key);
+      if (targetObj) {
+        this.transformControls.attach(targetObj);
+      }
+    }
+  }
+
+  private buildPropObject(prop: AssemblyProp): THREE.Object3D {
+    const geom = new THREE.SphereGeometry(prop.radius, 20, 16);
+    if (prop.kind === 'eye') {
+      const mat = new THREE.MeshPhysicalMaterial({
+        color: new THREE.Color(prop.color),
+        roughness: 0.08,
+        metalness: 0.05,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.06,
+      });
+      const mesh = new THREE.Mesh(geom, mat);
+      mesh.castShadow = true;
+      return mesh;
+    }
+
+    // Fluffy yarn pom-pom
+    const mat = new THREE.MeshPhysicalMaterial({
+      color: new THREE.Color(prop.color),
+      normalMap: this.fuzzyNormalTex,
+      normalScale: new THREE.Vector2(1.4, 1.4),
+      roughness: 0.96,
+      sheen: 0.95,
+      sheenRoughness: 0.62,
+      sheenColor: new THREE.Color(0xfff7ec),
+    });
+    const mesh = new THREE.Mesh(geom, mat);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    return mesh;
+  }
+
   private buildPieceObject(
     graph: StitchGraph,
     mode: RenderMode,
     showGhostPreview: boolean,
     progress?: PartTrackProgress,
+    preferLightUvSurface = false,
   ): THREE.Group {
     const group = new THREE.Group();
     if (graph.nodes.length === 0) return group;
@@ -723,31 +963,32 @@ export class AmigurumiViewportComponent implements AfterViewInit {
     }
 
     const useYarnTexture = mode === 'stitches';
+    const use3DLoops = useYarnTexture && !preferLightUvSurface;
 
     if (!isTrackingInProgress) {
       // Full finished piece
-      if (useYarnTexture) {
+      if (use3DLoops) {
         const core = this.createUvCrochetMesh(graph, 0, graph.roundCount - 1, false, false, true);
         if (core) group.add(core);
         const loops = this.createInstanced3DStitches(graph, graph.roundCount, 0);
         if (loops) group.add(loops);
       } else {
-        const mesh = this.createUvCrochetMesh(graph, 0, graph.roundCount - 1, false, false, false);
+        const mesh = this.createUvCrochetMesh(graph, 0, graph.roundCount - 1, useYarnTexture, false, false);
         if (mesh) group.add(mesh);
       }
       return group;
     }
 
-    // 1. Completed rounds (inner plush core + real 3D crocheted yarn loops)
+    // 1. Completed rounds (inner plush core + real 3D crocheted yarn loops, or UV surface for dense assembly pieces)
     const stitchInRound = progress?.stitchInRound ?? 0;
     if (completedRounds > 0) {
       const doneMesh = this.createUvCrochetMesh(
         graph,
         0,
         Math.min(graph.roundCount - 1, completedRounds - 1),
+        useYarnTexture && !use3DLoops,
         false,
-        false,
-        useYarnTexture,
+        use3DLoops,
       );
       if (doneMesh) group.add(doneMesh);
     }
@@ -759,15 +1000,14 @@ export class AmigurumiViewportComponent implements AfterViewInit {
         activeRoundIdx - 1,
         activeRoundIdx,
         stitchInRound,
-        false,
-        useYarnTexture,
+        useYarnTexture && !use3DLoops,
+        use3DLoops,
       );
       if (partialMesh) group.add(partialMesh);
     }
 
-    // 3. Real 3D instanced crocheted yarn-loop stitches for all worked stitches
-    //    (completed rounds + exact stitchInRound worked on the active round!)
-    if (useYarnTexture) {
+    // 3. Real 3D instanced crocheted yarn-loop stitches for worked stitches
+    if (use3DLoops) {
       const loops = this.createInstanced3DStitches(graph, completedRounds, stitchInRound);
       if (loops) group.add(loops);
     }

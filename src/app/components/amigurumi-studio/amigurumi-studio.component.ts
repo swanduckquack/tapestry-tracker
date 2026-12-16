@@ -7,6 +7,12 @@ import {
   signal,
 } from '@angular/core';
 import {
+  AssemblyProp,
+  AssemblySelection,
+  AssemblyTransform,
+  GizmoMode,
+} from '../../models/amigurumi-assembly.model';
+import {
   DEFAULT_SIMULATION_PARAMS,
   ParsedPart,
   ParsedRound,
@@ -15,6 +21,7 @@ import {
   StitchGraph,
   YarnStyle,
 } from '../../models/amigurumi.model';
+import { AmigurumiAssemblyService } from '../../services/amigurumi-assembly.service';
 import { AmigurumiParserService } from '../../services/amigurumi-parser.service';
 import { AmigurumiPhysicsService } from '../../services/amigurumi-physics.service';
 import { AMIGURUMI_PRESETS } from '../../services/amigurumi-presets';
@@ -27,6 +34,7 @@ import {
 
 const STORAGE_KEY = 'amigurumi-studio-progress-v1';
 const STATE_STORAGE_KEY = 'amigurumi-studio-state-v1';
+const ASSEMBLY_STORAGE_KEY = 'amigurumi-studio-assembly-v1';
 
 interface SavedStudioState {
   activePresetId: string;
@@ -36,13 +44,14 @@ interface SavedStudioState {
   selectedPartId: string | null;
   renderMode: RenderMode;
   trackingView: boolean;
+  assemblyMode?: boolean;
   showGhost: boolean;
   showDuplicates: boolean;
   colorOverrides: Record<string, string>;
   yarnStyleOverrides: Record<string, YarnStyle>;
 }
 
-type SidebarTab = 'track' | 'pattern';
+type SidebarTab = 'assemble' | 'track' | 'pattern';
 
 @Component({
   selector: 'app-amigurumi-studio',
@@ -55,34 +64,90 @@ type SidebarTab = 'track' | 'pattern';
     <div class="studio-layout">
       <section class="stage-pane">
         <div class="stage-toolbar">
-          <div class="part-pills" role="tablist" aria-label="Amigurumi parts">
-            <button
-              type="button"
-              class="pill"
-              [class.active]="selectedPartId() === null"
-              (click)="selectPart(null)"
-            >
-              All ({{ parsed().parts.length }})
-            </button>
-            @for (part of parsed().parts; track part.id) {
+          <div class="part-pills" role="tablist" aria-label="Workspace mode and parts">
+            <div class="segmented" role="group" aria-label="Studio mode">
+              <button
+                type="button"
+                class="seg-btn"
+                [class.active]="assemblyMode()"
+                (click)="setAssemblyMode(true)"
+              >
+                Assemble 3D
+              </button>
+              <button
+                type="button"
+                class="seg-btn"
+                [class.active]="!assemblyMode()"
+                (click)="setAssemblyMode(false)"
+              >
+                Track Piece
+              </button>
+            </div>
+
+            @if (assemblyMode()) {
+              <div class="segmented" role="group" aria-label="3D Gizmo mode">
+                <button
+                  type="button"
+                  class="seg-btn"
+                  [class.active]="gizmoMode() === 'translate'"
+                  (click)="gizmoMode.set('translate')"
+                  title="Move pieces (G)"
+                >
+                  Move
+                </button>
+                <button
+                  type="button"
+                  class="seg-btn"
+                  [class.active]="gizmoMode() === 'rotate'"
+                  (click)="gizmoMode.set('rotate')"
+                  title="Rotate pieces (R)"
+                >
+                  Rotate
+                </button>
+              </div>
+              <label class="mini-check" title="Moving or rotating a paired part (Ear/Arm/Leg/Eye) mirrors its twin">
+                <input
+                  type="checkbox"
+                  [checked]="mirrorPairs()"
+                  (change)="mirrorPairs.set($any($event.target).checked)"
+                />
+                <span>Mirror</span>
+              </label>
+              <button type="button" class="pill" (click)="runAutoPose()" title="Auto-stack pieces into assembled pose">
+                Auto-Pose
+              </button>
+              <button type="button" class="pill" (click)="runExplode()" title="Lay all pieces separately on the floor">
+                Explode
+              </button>
+            } @else {
               <button
                 type="button"
                 class="pill"
-                [class.active]="selectedPartId() === part.id"
-                (click)="selectPart(part.id)"
+                [class.active]="selectedPartId() === null"
+                (click)="selectPart(null)"
               >
-                <span
-                  class="swatch-dot"
-                  [style.background]="getPartColor(part.id, part.defaultColor)"
-                ></span>
-                <span>{{ part.name }}</span>
-                @if (part.quantity > 1) {
-                  <span class="qty-badge">×{{ part.quantity }}</span>
-                }
-                <span class="pill-prog">
-                  {{ getProgress(part.id).completedRounds }}/{{ part.rounds.length }}
-                </span>
+                All ({{ parsed().parts.length }})
               </button>
+              @for (part of parsed().parts; track part.id) {
+                <button
+                  type="button"
+                  class="pill"
+                  [class.active]="selectedPartId() === part.id"
+                  (click)="selectPart(part.id)"
+                >
+                  <span
+                    class="swatch-dot"
+                    [style.background]="getPartColor(part.id, part.defaultColor)"
+                  ></span>
+                  <span>{{ part.name }}</span>
+                  @if (part.quantity > 1) {
+                    <span class="qty-badge">×{{ part.quantity }}</span>
+                  }
+                  <span class="pill-prog">
+                    {{ getProgress(part.id).completedRounds }}/{{ part.rounds.length }}
+                  </span>
+                </button>
+              }
             }
           </div>
 
@@ -117,26 +182,38 @@ type SidebarTab = 'track' | 'pattern';
             <button
               type="button"
               class="preview-toggle"
-              [class.active]="!trackingView()"
-              (click)="trackingView.set(!trackingView())"
+              [class.active]="assemblyMode() ? !assemblyLiveProgress() : !trackingView()"
+              (click)="
+                assemblyMode()
+                  ? assemblyLiveProgress.set(!assemblyLiveProgress())
+                  : trackingView.set(!trackingView())
+              "
               title="Toggle between live progress view and full finished preview"
             >
-              {{ trackingView() ? 'Live Progress' : 'Full Preview' }}
+              {{ (assemblyMode() ? assemblyLiveProgress() : trackingView()) ? 'Live Progress' : 'Full Preview' }}
             </button>
           </div>
         </div>
 
         <div class="viewport-container">
           <app-amigurumi-viewport
-            [graphs]="visibleGraphs()"
+            [graphs]="assemblyMode() ? simulatedGraphs() : visibleGraphs()"
             [renderMode]="renderMode()"
             [showDuplicates]="showDuplicates()"
             [showGhostPreview]="showGhost()"
-            [trackingMode]="trackingView()"
+            [trackingMode]="assemblyMode() ? assemblyLiveProgress() : trackingView()"
             [progressByPart]="progressMap()"
             [autoFrameKey]="autoFrameKey()"
             [cameraCommand]="cameraCommand()"
+            [assemblyMode]="assemblyMode()"
+            [assemblyTransforms]="assemblyTransforms()"
+            [assemblyProps]="assemblyProps()"
+            [selectedAssembly]="selectedAssembly()"
+            [gizmoMode]="gizmoMode()"
             (partClicked)="selectPart($event)"
+            (assemblySelected)="selectedAssembly.set($event)"
+            (assemblyTransformChanged)="onGizmoTransformChanged($event)"
+            (propTransformChanged)="onGizmoPropChanged($event)"
           />
 
           @if (renderMode() === 'graph') {
@@ -243,10 +320,18 @@ type SidebarTab = 'track' | 'pattern';
           <button
             type="button"
             class="tab-btn"
-            [class.active]="activeTab() === 'track'"
-            (click)="activeTab.set('track')"
+            [class.active]="activeTab() === 'assemble'"
+            (click)="setAssemblyMode(true)"
           >
-            Track Rounds
+            Assemble
+          </button>
+          <button
+            type="button"
+            class="tab-btn"
+            [class.active]="activeTab() === 'track'"
+            (click)="activeTab.set('track'); assemblyMode.set(false)"
+          >
+            Track
           </button>
           <button
             type="button"
@@ -254,11 +339,157 @@ type SidebarTab = 'track' | 'pattern';
             [class.active]="activeTab() === 'pattern'"
             (click)="activeTab.set('pattern')"
           >
-            Edit Pattern & Style
+            Pattern
           </button>
         </div>
 
-        @if (activeTab() === 'track') {
+        @if (activeTab() === 'assemble') {
+          <div class="pattern-content">
+            <div class="block-label-row">
+              <span class="block-label">3D Assembly ({{ assemblyTransforms().length }} pcs)</span>
+              <div class="hero-part">
+                <button type="button" class="link-btn" (click)="addProp('eye')">+ Eye</button>
+                <button type="button" class="link-btn" (click)="addProp('pompom')">+ Pom</button>
+              </div>
+            </div>
+
+            @if (selectedTransform(); as tr) {
+              <div class="hero-card">
+                <div class="hero-top">
+                  <span class="hero-part-name">{{ tr.label }}</span>
+                  <button type="button" class="mini-btn" (click)="selectedAssembly.set(null)">
+                    Done
+                  </button>
+                </div>
+                <div class="slider-grid">
+                  <label class="slider-row">
+                    <span>Pos X</span>
+                    <input type="range" min="-35" max="35" step="0.2" [value]="tr.x" (input)="updateSelectedTransform('x', +$any($event.target).value)" />
+                    <span class="slider-val">{{ tr.x.toFixed(1) }}</span>
+                  </label>
+                  <label class="slider-row">
+                    <span>Pos Y</span>
+                    <input type="range" min="-15" max="55" step="0.2" [value]="tr.y" (input)="updateSelectedTransform('y', +$any($event.target).value)" />
+                    <span class="slider-val">{{ tr.y.toFixed(1) }}</span>
+                  </label>
+                  <label class="slider-row">
+                    <span>Pos Z</span>
+                    <input type="range" min="-35" max="35" step="0.2" [value]="tr.z" (input)="updateSelectedTransform('z', +$any($event.target).value)" />
+                    <span class="slider-val">{{ tr.z.toFixed(1) }}</span>
+                  </label>
+                  <label class="slider-row">
+                    <span>Rot X</span>
+                    <input type="range" min="-180" max="180" step="5" [value]="Math.round((tr.rx * 180) / Math.PI)" (input)="updateSelectedTransform('rx', (+$any($event.target).value * Math.PI) / 180)" />
+                    <span class="slider-val">{{ Math.round((tr.rx * 180) / Math.PI) }}°</span>
+                  </label>
+                  <label class="slider-row">
+                    <span>Rot Y</span>
+                    <input type="range" min="-180" max="180" step="5" [value]="Math.round((tr.ry * 180) / Math.PI)" (input)="updateSelectedTransform('ry', (+$any($event.target).value * Math.PI) / 180)" />
+                    <span class="slider-val">{{ Math.round((tr.ry * 180) / Math.PI) }}°</span>
+                  </label>
+                  <label class="slider-row">
+                    <span>Rot Z</span>
+                    <input type="range" min="-180" max="180" step="5" [value]="Math.round((tr.rz * 180) / Math.PI)" (input)="updateSelectedTransform('rz', (+$any($event.target).value * Math.PI) / 180)" />
+                    <span class="slider-val">{{ Math.round((tr.rz * 180) / Math.PI) }}°</span>
+                  </label>
+                  <label class="slider-row">
+                    <span>Flatten</span>
+                    <input type="range" min="0" max="0.85" step="0.05" [value]="tr.flatten" (input)="updateSelectedTransform('flatten', +$any($event.target).value)" />
+                    <span class="slider-val">{{ Math.round(tr.flatten * 100) }}%</span>
+                  </label>
+                  <label class="slider-row">
+                    <span>Wrap</span>
+                    <input type="range" min="0" max="1" step="0.05" [value]="tr.curve" (input)="updateSelectedTransform('curve', +$any($event.target).value)" />
+                    <span class="slider-val">{{ Math.round(tr.curve * 100) }}%</span>
+                  </label>
+                </div>
+              </div>
+            } @else if (selectedProp(); as pr) {
+              <div class="hero-card">
+                <div class="hero-top">
+                  <span class="hero-part-name">{{ pr.label }}</span>
+                  <button type="button" class="mini-btn danger" (click)="removeProp(pr.id)">
+                    Remove
+                  </button>
+                </div>
+                <div class="slider-grid">
+                  <label class="slider-row">
+                    <span>Size</span>
+                    <input type="range" min="0.3" max="4" step="0.1" [value]="pr.radius" (input)="updateSelectedProp('radius', +$any($event.target).value)" />
+                    <span class="slider-val">{{ pr.radius.toFixed(1) }}</span>
+                  </label>
+                  <label class="slider-row">
+                    <span>Pos X</span>
+                    <input type="range" min="-30" max="30" step="0.2" [value]="pr.x" (input)="updateSelectedProp('x', +$any($event.target).value)" />
+                    <span class="slider-val">{{ pr.x.toFixed(1) }}</span>
+                  </label>
+                  <label class="slider-row">
+                    <span>Pos Y</span>
+                    <input type="range" min="-10" max="55" step="0.2" [value]="pr.y" (input)="updateSelectedProp('y', +$any($event.target).value)" />
+                    <span class="slider-val">{{ pr.y.toFixed(1) }}</span>
+                  </label>
+                  <label class="slider-row">
+                    <span>Pos Z</span>
+                    <input type="range" min="-30" max="30" step="0.2" [value]="pr.z" (input)="updateSelectedProp('z', +$any($event.target).value)" />
+                    <span class="slider-val">{{ pr.z.toFixed(1) }}</span>
+                  </label>
+                </div>
+              </div>
+            } @else {
+              <div class="syntax-hint">
+                Click any piece in 3D or below to move/rotate it with the 3D gizmo (<code>G</code> Move · <code>R</code> Rotate).
+              </div>
+            }
+
+            <div class="parts-list">
+              @for (tr of assemblyTransforms(); track tr.instanceId) {
+                <div
+                  class="part-card"
+                  [class.active]="selectedAssembly()?.kind === 'part' && selectedAssembly()?.id === tr.instanceId"
+                  (click)="selectedAssembly.set({ kind: 'part', id: tr.instanceId })"
+                >
+                  <span class="swatch-dot" [style.background]="getPartColorByPartId(tr.partId)"></span>
+                  <div class="part-meta">
+                    <div class="part-title">{{ tr.label }}</div>
+                  </div>
+                  <button
+                    type="button"
+                    class="mini-btn"
+                    (click)="$event.stopPropagation(); toggleTransformVisible(tr.instanceId)"
+                    [title]="tr.visible ? 'Hide piece' : 'Show piece'"
+                  >
+                    {{ tr.visible ? 'Hide' : 'Show' }}
+                  </button>
+                </div>
+              }
+              @for (pr of assemblyProps(); track pr.id) {
+                <div
+                  class="part-card"
+                  [class.active]="selectedAssembly()?.kind === 'prop' && selectedAssembly()?.id === pr.id"
+                  (click)="selectedAssembly.set({ kind: 'prop', id: pr.id })"
+                >
+                  <input
+                    type="color"
+                    class="color-input"
+                    [value]="pr.color"
+                    (click)="$event.stopPropagation()"
+                    (input)="updatePropColor(pr.id, $any($event.target).value)"
+                  />
+                  <div class="part-meta">
+                    <div class="part-title">{{ pr.label }}</div>
+                  </div>
+                  <button
+                    type="button"
+                    class="mini-btn"
+                    (click)="$event.stopPropagation(); togglePropVisible(pr.id)"
+                  >
+                    {{ pr.visible ? 'Hide' : 'Show' }}
+                  </button>
+                </div>
+              }
+            </div>
+          </div>
+        } @else if (activeTab() === 'track') {
           @if (activePart(); as part) {
             <div class="tracker-content">
               <div class="hero-card">
@@ -808,7 +1039,7 @@ type SidebarTab = 'track' | 'pattern';
     .scale-bar { gap: 5px; padding: 7px 9px; }
     .scale-controls, .block-label-row, .hero-top, .round-heading, .sub-actions, .rounds-list-header { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
     input[type='range'] { width: 100%; accent-color: #c98a5b; }
-    .sidebar-tabs { display: grid; grid-template-columns: 1fr 1fr; background: #141210; border: 1px solid #2e2925; border-radius: 8px; padding: 3px; gap: 3px; }
+    .sidebar-tabs { display: grid; grid-template-columns: repeat(3, 1fr); background: #141210; border: 1px solid #2e2925; border-radius: 8px; padding: 3px; gap: 3px; }
 
     .tab-btn {
       background: transparent;
@@ -1233,6 +1464,7 @@ export class AmigurumiStudioComponent {
   private readonly parser = inject(AmigurumiParserService);
   private readonly physics = inject(AmigurumiPhysicsService);
   private readonly scaler = inject(AmigurumiScalerService);
+  private readonly assemblySvc = inject(AmigurumiAssemblyService);
   readonly voice = inject(VoiceControlService);
   private lastVoiceSeq = this.voice.lastCommand()?.seq ?? 0;
 
@@ -1247,7 +1479,14 @@ export class AmigurumiStudioComponent {
   readonly patternScale = signal<number>(this.savedState?.patternScale ?? 1);
   readonly lengthScale = signal<number>(this.savedState?.lengthScale ?? this.savedState?.patternScale ?? 1);
   readonly copiedScaled = signal<boolean>(false);
-  readonly activeTab = signal<SidebarTab>('track');
+  readonly activeTab = signal<SidebarTab>(this.savedState?.assemblyMode === false ? 'track' : 'assemble');
+  readonly assemblyMode = signal<boolean>(this.savedState?.assemblyMode ?? true);
+  readonly assemblyLiveProgress = signal<boolean>(false);
+  readonly gizmoMode = signal<GizmoMode>('translate');
+  readonly mirrorPairs = signal<boolean>(true);
+  readonly selectedAssembly = signal<AssemblySelection | null>(null);
+  readonly assemblyTransforms = signal<AssemblyTransform[]>([]);
+  readonly assemblyProps = signal<AssemblyProp[]>([]);
   readonly selectedPartId = signal<string | null>(this.savedState?.selectedPartId ?? null);
   readonly renderMode = signal<RenderMode>(this.savedState?.renderMode ?? 'stitches');
   readonly trackingView = signal<boolean>(this.savedState?.trackingView ?? true);
@@ -1360,8 +1599,21 @@ export class AmigurumiStudioComponent {
   });
 
   readonly autoFrameKey = computed(
-    () => `${this.activePresetId()}|${this.selectedPartId() ?? 'all'}|${this.showDuplicates()}`,
+    () =>
+      `${this.activePresetId()}|${this.assemblyMode() ? 'asm' : 'trk'}|${this.selectedPartId() ?? 'all'}|${this.showDuplicates()}`,
   );
+
+  readonly selectedTransform = computed(() => {
+    const sel = this.selectedAssembly();
+    if (!sel || sel.kind !== 'part') return null;
+    return this.assemblyTransforms().find((t) => t.instanceId === sel.id) ?? null;
+  });
+
+  readonly selectedProp = computed(() => {
+    const sel = this.selectedAssembly();
+    if (!sel || sel.kind !== 'prop') return null;
+    return this.assemblyProps().find((p) => p.id === sel.id) ?? null;
+  });
 
   constructor() {
     // Focus on first piece on initial load if no saved selection exists
@@ -1371,6 +1623,44 @@ export class AmigurumiStudioComponent {
         this.selectedPartId.set(firstPart.id);
       }
     }
+
+    // Initialize assembly transforms & props (restoring saved pose for current preset if available)
+    this.syncAssemblyWithGraphs(true);
+
+    // Keep assembly part list synced when pattern text or scale changes
+    effect(() => {
+      const graphs = this.simulatedGraphs();
+      if (graphs.length === 0) return;
+      const existing = this.assemblyTransforms();
+      const expectedIds = new Set<string>();
+      for (const g of graphs) {
+        for (let c = 0; c < Math.max(1, g.quantity); c++) {
+          expectedIds.add(`${g.partId}::${c}`);
+        }
+      }
+      const matches =
+        existing.length === expectedIds.size &&
+        existing.every((t) => expectedIds.has(t.instanceId));
+      if (!matches) {
+        this.syncAssemblyWithGraphs(false);
+      }
+    });
+
+    // Persist assembly poses per preset
+    effect(() => {
+      const presetKey = this.activePresetId();
+      const transforms = this.assemblyTransforms();
+      const props = this.assemblyProps();
+      if (transforms.length === 0) return;
+      try {
+        const raw = localStorage.getItem(ASSEMBLY_STORAGE_KEY);
+        const all = raw ? JSON.parse(raw) : {};
+        all[presetKey] = { transforms, props };
+        localStorage.setItem(ASSEMBLY_STORAGE_KEY, JSON.stringify(all));
+      } catch {
+        // Ignore storage quota errors
+      }
+    });
 
     // Persist tracking progress to localStorage
     effect(() => {
@@ -1392,6 +1682,7 @@ export class AmigurumiStudioComponent {
         selectedPartId: this.selectedPartId(),
         renderMode: this.renderMode(),
         trackingView: this.trackingView(),
+        assemblyMode: this.assemblyMode(),
         showGhost: this.showGhost(),
         showDuplicates: this.showDuplicates(),
         colorOverrides: this.colorOverrides(),
@@ -1434,6 +1725,182 @@ export class AmigurumiStudioComponent {
     this.yarnStyleOverrides.set({});
     const first = this.parser.parsePattern(preset.patternText).parts[0];
     this.selectedPartId.set(first ? first.id : null);
+    this.selectedAssembly.set(null);
+    this.syncAssemblyWithGraphs(true);
+  }
+
+  setAssemblyMode(enabled: boolean): void {
+    this.assemblyMode.set(enabled);
+    this.activeTab.set(enabled ? 'assemble' : 'track');
+    if (!enabled) {
+      this.selectedAssembly.set(null);
+    }
+  }
+
+  runAutoPose(): void {
+    const { transforms, props } = this.assemblySvc.buildAutoPose(
+      this.simulatedGraphs(),
+      this.patternText(),
+    );
+    this.assemblyTransforms.set(transforms);
+    this.assemblyProps.set(props);
+    this.selectedAssembly.set(null);
+  }
+
+  runExplode(): void {
+    this.assemblyTransforms.set(this.assemblySvc.buildExplodedLayout(this.simulatedGraphs()));
+    this.selectedAssembly.set(null);
+  }
+
+  onGizmoTransformChanged(ev: {
+    instanceId: string;
+    x: number;
+    y: number;
+    z: number;
+    rx: number;
+    ry: number;
+    rz: number;
+  }): void {
+    const mirror = this.mirrorPairs();
+    this.assemblyTransforms.update((list) => {
+      const target = list.find((t) => t.instanceId === ev.instanceId);
+      if (!target) return list;
+      const twinId = mirror ? this.findMirrorTwinId(list, target) : null;
+      return list.map((t) => {
+        if (t.instanceId === ev.instanceId) {
+          return { ...t, x: ev.x, y: ev.y, z: ev.z, rx: ev.rx, ry: ev.ry, rz: ev.rz };
+        }
+        if (twinId && t.instanceId === twinId) {
+          return { ...t, x: -ev.x, y: ev.y, z: ev.z, rx: ev.rx, ry: -ev.ry, rz: -ev.rz };
+        }
+        return t;
+      });
+    });
+  }
+
+  onGizmoPropChanged(ev: { propId: string; x: number; y: number; z: number }): void {
+    const mirror = this.mirrorPairs();
+    this.assemblyProps.update((list) => {
+      const target = list.find((p) => p.id === ev.propId);
+      if (!target) return list;
+      return list.map((p) => {
+        if (p.id === ev.propId) return { ...p, x: ev.x, y: ev.y, z: ev.z };
+        if (mirror && target.pairId && p.id === target.pairId) {
+          return { ...p, x: -ev.x, y: ev.y, z: ev.z };
+        }
+        return p;
+      });
+    });
+  }
+
+  updateSelectedTransform<K extends 'x' | 'y' | 'z' | 'rx' | 'ry' | 'rz' | 'flatten' | 'curve'>(
+    key: K,
+    value: number,
+  ): void {
+    const tr = this.selectedTransform();
+    if (!tr) return;
+    const mirror = this.mirrorPairs();
+    this.assemblyTransforms.update((list) => {
+      const twinId = mirror ? this.findMirrorTwinId(list, tr) : null;
+      return list.map((t) => {
+        if (t.instanceId === tr.instanceId) return { ...t, [key]: value };
+        if (twinId && t.instanceId === twinId) {
+          const mirroredVal = key === 'x' || key === 'ry' || key === 'rz' ? -value : value;
+          return { ...t, [key]: mirroredVal };
+        }
+        return t;
+      });
+    });
+  }
+
+  updateSelectedProp<K extends 'x' | 'y' | 'z' | 'radius'>(key: K, value: number): void {
+    const pr = this.selectedProp();
+    if (!pr) return;
+    const mirror = this.mirrorPairs();
+    this.assemblyProps.update((list) =>
+      list.map((p) => {
+        if (p.id === pr.id) return { ...p, [key]: value };
+        if (mirror && pr.pairId && p.id === pr.pairId) {
+          return { ...p, [key]: key === 'x' ? -value : value };
+        }
+        return p;
+      }),
+    );
+  }
+
+  updatePropColor(propId: string, color: string): void {
+    this.assemblyProps.update((list) => list.map((p) => (p.id === propId ? { ...p, color } : p)));
+  }
+
+  toggleTransformVisible(instanceId: string): void {
+    this.assemblyTransforms.update((list) =>
+      list.map((t) => (t.instanceId === instanceId ? { ...t, visible: !t.visible } : t)),
+    );
+  }
+
+  togglePropVisible(propId: string): void {
+    this.assemblyProps.update((list) =>
+      list.map((p) => (p.id === propId ? { ...p, visible: !p.visible } : p)),
+    );
+  }
+
+  addProp(kind: 'eye' | 'pompom'): void {
+    const id = `prop-${kind}-${Date.now()}`;
+    const prop: AssemblyProp =
+      kind === 'eye'
+        ? { id, kind: 'eye', label: 'Safety Eye', x: 0, y: 12, z: 6, radius: 0.7, color: '#171618', visible: true }
+        : { id, kind: 'pompom', label: 'Pom Pom', x: 0, y: 20, z: 0, radius: 1.6, color: '#e6c667', visible: true };
+    this.assemblyProps.update((list) => [...list, prop]);
+    this.selectedAssembly.set({ kind: 'prop', id });
+  }
+
+  removeProp(propId: string): void {
+    this.assemblyProps.update((list) => list.filter((p) => p.id !== propId));
+    if (this.selectedAssembly()?.id === propId) {
+      this.selectedAssembly.set(null);
+    }
+  }
+
+  getPartColorByPartId(partId: string): string {
+    const part = this.parsed().parts.find((p) => p.id === partId);
+    return part ? this.getPartColor(part.id, part.defaultColor) : '#f2ede7';
+  }
+
+  private findMirrorTwinId(list: AssemblyTransform[], target: AssemblyTransform): string | null {
+    const siblings = list.filter((t) => t.partId === target.partId);
+    if (siblings.length < 2) return null;
+    const twinCopy = target.copyIndex % 2 === 0 ? target.copyIndex + 1 : target.copyIndex - 1;
+    return siblings.find((s) => s.copyIndex === twinCopy)?.instanceId ?? null;
+  }
+
+  private syncAssemblyWithGraphs(tryRestoreSaved: boolean): void {
+    const graphs = this.simulatedGraphs();
+    if (graphs.length === 0) return;
+
+    if (tryRestoreSaved) {
+      try {
+        const raw = localStorage.getItem(ASSEMBLY_STORAGE_KEY);
+        const all = raw ? JSON.parse(raw) : null;
+        const saved = all?.[this.activePresetId()] as
+          | { transforms?: AssemblyTransform[]; props?: AssemblyProp[] }
+          | undefined;
+        if (saved?.transforms && saved.transforms.length > 0) {
+          const validPartIds = new Set(graphs.map((g) => g.partId));
+          const allValid = saved.transforms.every((t) => validPartIds.has(t.partId));
+          if (allValid) {
+            this.assemblyTransforms.set(saved.transforms);
+            this.assemblyProps.set(saved.props ?? []);
+            return;
+          }
+        }
+      } catch {
+        // Fallback to auto-pose
+      }
+    }
+
+    const { transforms, props } = this.assemblySvc.buildAutoPose(graphs, this.patternText());
+    this.assemblyTransforms.set(transforms);
+    this.assemblyProps.set(props);
   }
 
   setUniformScale(scale: number): void {
@@ -1630,6 +2097,18 @@ export class AmigurumiStudioComponent {
     const target = event.target as HTMLElement | null;
     const tag = target?.tagName?.toLowerCase();
     if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+
+    if (this.assemblyMode()) {
+      if (event.key === 'g' || event.key === 'G') {
+        this.gizmoMode.set('translate');
+      } else if (event.key === 'r' || event.key === 'R') {
+        this.gizmoMode.set('rotate');
+      } else if (event.key === 'Escape') {
+        this.selectedAssembly.set(null);
+      }
+      return;
+    }
+
     if (this.activeTab() !== 'track') return;
 
     if (event.code === 'Space') {
@@ -1688,6 +2167,7 @@ export class AmigurumiStudioComponent {
             ? parsed.renderMode
             : 'stitches',
         trackingView: typeof parsed.trackingView === 'boolean' ? parsed.trackingView : true,
+        assemblyMode: typeof parsed.assemblyMode === 'boolean' ? parsed.assemblyMode : true,
         showGhost: typeof parsed.showGhost === 'boolean' ? parsed.showGhost : true,
         showDuplicates: typeof parsed.showDuplicates === 'boolean' ? parsed.showDuplicates : false,
         colorOverrides:

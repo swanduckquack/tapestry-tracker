@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { describe, expect, it } from 'vitest';
 import { AmigurumiStudioComponent } from '../components/amigurumi-studio/amigurumi-studio.component';
+import { AmigurumiAssemblyService } from './amigurumi-assembly.service';
 import { AmigurumiParserService } from './amigurumi-parser.service';
 import { AmigurumiPhysicsService } from './amigurumi-physics.service';
 import { AMIGURUMI_PRESETS } from './amigurumi-presets';
@@ -10,6 +11,7 @@ describe('AmigurumiParserService & AmigurumiPhysicsService', () => {
   const parser = new AmigurumiParserService();
   const physics = new AmigurumiPhysicsService();
   const scaler = new AmigurumiScalerService();
+  const assembly = new AmigurumiAssemblyService();
 
   it('parses the Ami Amour Brushbuddy preset cleanly with all 4 parts (Body, Limbs, Claws, Wire Cover)', () => {
     const brushbuddy = AMIGURUMI_PRESETS.find((p) => p.id === 'brushbuddy')!;
@@ -150,6 +152,7 @@ describe('AmigurumiParserService & AmigurumiPhysicsService', () => {
     }).compileComponents();
 
     const fixture = TestBed.createComponent(AmigurumiStudioComponent);
+    fixture.componentInstance.loadPreset('brushbuddy');
     fixture.detectChanges();
     await fixture.whenStable();
 
@@ -160,9 +163,45 @@ describe('AmigurumiParserService & AmigurumiPhysicsService', () => {
     // Also test with user's 0.5 width / 1.4 length scale
     comp.setPatternScale(0.5);
     comp.setLengthScale(1.4);
+    comp.setAssemblyMode(false);
     fixture.detectChanges();
     expect(comp.simulatedGraphs()).toHaveLength(4);
     expect((fixture.nativeElement as HTMLElement).textContent).toContain('BODY');
     expect((fixture.nativeElement as HTMLElement).textContent).toContain('CLAWS');
+  });
+
+  it('parses DIY Fluffies Winter Puppy preset cleanly and builds 3D Auto-Pose with Eyes, Pom Pom, and curved Scarf/Brim', () => {
+    const puppy = AMIGURUMI_PRESETS.find((p) => p.id === 'diy-fluffies-puppy')!;
+    const parsed = parser.parsePattern(puppy.patternText);
+
+    expect(parsed.warnings).toEqual([]);
+    expect(parsed.parts).toHaveLength(11);
+
+    const head = parsed.parts.find((p) => p.name === 'Head')!;
+    const ears = parsed.parts.find((p) => p.name === 'Ears')!;
+    const hat = parsed.parts.find((p) => p.name === 'Hat')!;
+    const brim = parsed.parts.find((p) => p.name === 'Hat brim')!;
+
+    expect(head.rounds).toHaveLength(36);
+    expect(head.rounds[17].actualCount).toBe(72);
+    expect(ears.quantity).toBe(2);
+    expect(hat.rounds).toHaveLength(19);
+    // Striped hat color changes preserved
+    expect(hat.rounds[0].color).not.toBe(hat.rounds[4].color);
+
+    const graphs = parsed.parts.map((p) => physics.simulate(parser.buildStitchGraph(p)));
+    const pose = assembly.buildAutoPose(graphs, puppy.patternText);
+
+    // 11 parts with 3 paired parts (Ears 2x, Leg 2x, Arm 2x) = 14 instances
+    expect(pose.transforms).toHaveLength(14);
+    // Auto-generated 2 Safety Eyes + 1 Pom Pom
+    expect(pose.props.filter((p) => p.kind === 'eye')).toHaveLength(2);
+    expect(pose.props.filter((p) => p.kind === 'pompom')).toHaveLength(1);
+
+    // Verify curve modifier wraps Hat brim into a 3D ring with non-zero depth
+    const brimGraph = graphs.find((g) => g.partId === brim.id)!;
+    const curvedBrim = assembly.applyShapeModifiers(brimGraph, 0, 1.0);
+    const maxAbsZ = curvedBrim.nodes.reduce((m, n) => Math.max(m, Math.abs(n.z)), 0);
+    expect(maxAbsZ).toBeGreaterThan(2);
   });
 });
