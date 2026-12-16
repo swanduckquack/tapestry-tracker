@@ -241,4 +241,20 @@ R3: in BLO sc in all 12 sts (12 sts) (this is the only round we will crochet in 
     expect(parsed.parts[3].quantity).toBe(4);
     expect(parsed.parts[3].rounds[2].stitches[0].loop).toBe('blo');
   });
+
+  it('parses "Make in Cream.", "Make 6 sc in to a MR", and "x 6 times" phrasing with zero warnings', () => {
+    const parser = new AmigurumiParserService();
+    const pattern = `THE BODY
+Make in Cream.
+Round 1. Make 6 sc in to a MR (6)
+Round 2. inc x 6 times (12)
+Round 3. (sc in the next st, inc) x 6 times (18)`;
+
+    const parsed = parser.parsePattern(pattern);
+    expect(parsed.warnings).toEqual([]);
+    expect(parsed.parts).toHaveLength(1);
+    expect(parsed.parts[0].name).toBe('THE BODY');
+    expect(parsed.parts[0].defaultColor).toBe('#efe5d6');
+    expect(parsed.parts[0].rounds.map((r) => r.actualCount)).toEqual([6, 12, 18]);
+  });
 });

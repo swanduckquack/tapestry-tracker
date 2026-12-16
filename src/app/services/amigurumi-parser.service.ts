@@ -323,8 +323,12 @@ export class AmigurumiParserService {
       // Strip markdown links [text](url) -> text
       const rawLine = origLine.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').trim();
 
-      // Handle yarn color directive lines: "Use beige yarn", "Change to white yarn(...)"
-      const yarnColorMatch = rawLine.match(/^(?:use|change\s+to|switch\s+to)\s+([a-zA-Z\s]+?)\s+yarn\b/i);
+      // Handle yarn color directive lines: "Use beige yarn", "Change to white yarn(...)", "Make in Cream."
+      const yarnColorMatch =
+        rawLine.match(/^(?:use|change\s+to|switch\s+to)\s+([a-zA-Z\s]+?)\s+yarn\b/i) ??
+        rawLine.match(
+          /^(?:make\s+in|work\s+in|start\s+(?:in|with)|in|use|change\s+to|switch\s+to)\s+([a-zA-Z\s]+?)(?:\s+yarn)?\s*\.?$/i,
+        );
       if (yarnColorMatch) {
         const key = yarnColorMatch[1].trim().toLowerCase().replace(/\s+/g, '');
         if (NAMED_COLORS[key]) {
@@ -332,8 +336,12 @@ export class AmigurumiParserService {
           if (rounds.length === 0) {
             partDefaultColor = activeColor;
           }
+          continue;
         }
-        continue;
+        // Only swallow unrecognized color names if the line explicitly said "... yarn"
+        if (/\byarn\b/i.test(rawLine)) {
+          continue;
+        }
       }
 
       // Skip purely descriptive notes, assembly prose, picture captions, and blog newsletter/ad banners
@@ -448,9 +456,12 @@ export class AmigurumiParserService {
     // Convert asterisk repeat notation "*sc 6, dec* rep 2 times" -> "(sc 6, dec) repeat 2 times"
     // BEFORE stripping any other stray asterisks!
     let work = body
-      .replace(/\*([^*]+)\*\s*(?:rep(?:eat)?\s*(\d+)\s*times?|x\s*(\d+))/gi, (_, inner, n1, n2) => {
-        return `(${inner.trim()}) x ${n1 || n2}`;
-      })
+      .replace(
+        /\*([^*]+)\*\s*(?:rep(?:eat)?\s*(\d+)\s*times?|(?:x|×)\s*(\d+)(?:\s*times?)?)/gi,
+        (_, inner, n1, n2) => {
+          return `(${inner.trim()}) x ${n1 || n2}`;
+        },
+      )
       .replace(/\*[^*]*\*/g, '')
       .trim();
 
@@ -529,11 +540,12 @@ export class AmigurumiParserService {
       return this.makeRound(roundNumber, rawLine, mode, stitches, expectedCount, color, isFoundation);
     }
 
-    // Special case: Magic ring "start 6 sc in a magic ring" / "6 sc into magic ring" / "6 sc in MR" / "MR 6"
-    const mrWork = work.replace(/^start\s+/i, '').trim();
+    // Special case: Magic ring "start 6 sc in a magic ring" / "Make 6 sc in to a MR" / "6 sc in MR" / "MR 6"
+    const mrWork = work.replace(/^(?:start|make|work|crochet|do)\s+(?:with\s+)?/i, '').trim();
     const mrMatch =
-      mrWork.match(/^(\d+)\s*(sc|hdc|dc)\s+(?:in|into)\s+(?:a\s+)?(?:magic\s+(?:ring|circle)|mr|mc)\b/i) ??
-      mrWork.match(/^(?:magic\s+(?:ring|circle)|mr|mc)\s*[:,-]?\s*(\d+)\s*(sc|hdc|dc)?/i);
+      mrWork.match(
+        /^(\d+)\s*(sc|hdc|dc)\s+(?:in\s+to|into|in)\s+(?:a\s+|the\s+)?(?:magic\s+(?:ring|circle)|mr|mc)\b/i,
+      ) ?? mrWork.match(/^(?:magic\s+(?:ring|circle)|mr|mc)\s*[:,-]?\s*(\d+)\s*(sc|hdc|dc)?/i);
     if (mrMatch) {
       const count = parseInt(mrMatch[1], 10);
       const kind = this.normalizeStitchKind(mrMatch[2] || 'sc');
@@ -595,9 +607,9 @@ export class AmigurumiParserService {
       const token = rawToken.trim().replace(/\.+$/, '').trim();
       if (!token) continue;
 
-      // Bracketed repeat: "(...) x 6", "(...) repeat 6 times", "[...] around", "(...) 6 times", "[...] * 6"
+      // Bracketed repeat: "(...) x 6", "(...) x 6 times", "(...) repeat 6 times", "[...] around", "(...) 6 times", "[...] * 6"
       const groupMatch = token.match(
-        /^[\[(](.+)[\])]\s*(?:(?:x|\*)\s*(\d+)|(?:repeat\s+)?(\d+)\s*(?:times|x)|(?:repeat\s+)?(around|across))?$/i,
+        /^[\[(](.+)[\])]\s*(?:(?:x|×|\*)\s*(\d+)(?:\s*times)?|(?:rep(?:eat)?\s+)?(\d+)\s*(?:times|x)|(?:rep(?:eat)?\s+)?(around|across))?$/i,
       );
       if (groupMatch) {
         const innerOps = this.parseExpression(
@@ -692,11 +704,13 @@ export class AmigurumiParserService {
         continue;
       }
 
-      // "inc 6 times" / "dec 6 times" / "inc 8 times"
-      const timesMatch = token.match(/^(inc3|inc|dec3|sc3tog|sc2tog|invdec|dec|sc|hdc|dc|tr)\s+(\d+)\s*times$/i);
+      // "inc 6 times" / "inc x 6 times" / "inc x 6" / "dec 6 times" / "inc 8 times"
+      const timesMatch = token.match(
+        /^(inc3|inc|dec3|sc3tog|sc2tog|invdec|dec|sc|hdc|dc|tr)\s+(?:(?:x|×|\*)\s*(\d+)(?:\s*times)?|(\d+)\s*times)$/i,
+      );
       if (timesMatch) {
         const kind = this.normalizeStitchKind(timesMatch[1]);
-        const count = parseInt(timesMatch[2], 10);
+        const count = parseInt(timesMatch[2] || timesMatch[3], 10);
         for (let i = 0; i < count; i++) {
           result.push({ kind, loop: defaultLoop, color });
         }
