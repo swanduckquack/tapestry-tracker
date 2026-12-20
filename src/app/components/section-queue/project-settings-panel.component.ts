@@ -229,6 +229,44 @@ import {
           </button>
         </div>
       }
+
+      <div class="control-row">
+        <span class="ctrl-label">
+          <svg class="ctrl-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+            <path d="M3 7.5L8 3l5 4.5V13a.8.8 0 0 1-.8.8H3.8A.8.8 0 0 1 3 13V7.5Z" stroke-linejoin="round" />
+          </svg>
+          Start in
+        </span>
+        <div class="chip-group">
+          <button
+            type="button"
+            class="chip"
+            [class.active]="startupMode() === 'tapestry'"
+            (click)="startupModeChanged.emit('tapestry')"
+            title="Always open to active Tapestry"
+          >
+            Tapestry
+          </button>
+          <button
+            type="button"
+            class="chip"
+            [class.active]="startupMode() === 'last'"
+            (click)="startupModeChanged.emit('last')"
+            title="Reopen whichever mode you last tracked"
+          >
+            Last
+          </button>
+          <button
+            type="button"
+            class="chip"
+            [class.active]="startupMode() === 'amigurumi'"
+            (click)="startupModeChanged.emit('amigurumi')"
+            title="Always open to 3D Crochet"
+          >
+            3D
+          </button>
+        </div>
+      </div>
     </div>
   `,
   styles: `
@@ -345,10 +383,12 @@ export class ProjectSettingsPanelComponent {
   readonly project = input.required<TapestryProject>();
   readonly cmPerStitch = input(0);
   readonly rowCelebration = input(true);
+  readonly startupMode = input<'tapestry' | 'last' | 'amigurumi'>('tapestry');
 
   readonly jumpToCountClicked = output<number>();
   readonly cmPerStitchChanged = output<number>();
   readonly rowCelebrationChanged = output<boolean>();
+  readonly startupModeChanged = output<'tapestry' | 'last' | 'amigurumi'>();
   readonly settingsChanged = output<{
     direction?: StitchDirection;
     maxChunkStitches?: number;

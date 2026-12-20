@@ -120,9 +120,11 @@ import { RowStripTrackerComponent } from './row-strip-tracker.component';
             [project]="project()"
             [cmPerStitch]="cmPerStitch()"
             [rowCelebration]="rowCelebration()"
+            [startupMode]="startupMode()"
             (jumpToCountClicked)="jumpToCountClicked.emit($event)"
             (cmPerStitchChanged)="cmPerStitchChanged.emit($event)"
             (rowCelebrationChanged)="rowCelebrationChanged.emit($event)"
+            (startupModeChanged)="startupModeChanged.emit($event)"
             (settingsChanged)="settingsChanged.emit($event)"
           />
         </div>
@@ -292,6 +294,7 @@ export class SectionQueueComponent {
   readonly canUndo = input(false);
   readonly cmPerStitch = input(0);
   readonly rowCelebration = input(true);
+  readonly startupMode = input<'tapestry' | 'last' | 'amigurumi'>('tapestry');
 
   readonly completeClicked = output<void>();
   readonly advanceStitchesClicked = output<number>();
@@ -300,6 +303,7 @@ export class SectionQueueComponent {
   readonly jumpToCountClicked = output<number>();
   readonly cmPerStitchChanged = output<number>();
   readonly rowCelebrationChanged = output<boolean>();
+  readonly startupModeChanged = output<'tapestry' | 'last' | 'amigurumi'>();
   readonly stripSegmentClicked = output<{ row: number; col: number }>();
   readonly settingsChanged = output<{
     direction?: StitchDirection;

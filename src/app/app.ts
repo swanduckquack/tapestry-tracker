@@ -105,6 +105,7 @@ import { VoiceControlService } from './services/voice-control.service';
                 [canUndo]="store.undoStack().length > 0"
                 [cmPerStitch]="store.cmPerStitch()"
                 [rowCelebration]="store.rowCelebrationEnabled()"
+                [startupMode]="startupMode()"
                 (completeClicked)="store.completeCurrentSection()"
                 (advanceStitchesClicked)="store.advanceStitches($event)"
                 (advanceToCountClicked)="store.advanceToCount($event)"
@@ -112,6 +113,7 @@ import { VoiceControlService } from './services/voice-control.service';
                 (jumpToCountClicked)="store.jumpToCount($event)"
                 (cmPerStitchChanged)="store.setCmPerStitch($event)"
                 (rowCelebrationChanged)="store.setRowCelebrationEnabled($event)"
+                (startupModeChanged)="setStartupMode($event)"
                 (stripSegmentClicked)="canvasComp.focusOnCell($event.row, $event.col)"
                 (settingsChanged)="store.updateProjectSettings($event)"
               />
@@ -489,7 +491,8 @@ export class App {
   private readonly destroyRef = inject(DestroyRef);
   private readonly tapestryCanvas = viewChild(TapestryCanvasComponent);
 
-  readonly appMode = signal<'tapestry' | 'amigurumi'>('amigurumi');
+  readonly startupMode = signal<'tapestry' | 'last' | 'amigurumi'>(this.loadStartupMode());
+  readonly appMode = signal<'tapestry' | 'amigurumi'>(this.resolveInitialAppMode());
   readonly amigurumiImportSeq = signal(0);
   readonly showImport = signal(false);
   readonly showLegend = signal(false);
@@ -518,6 +521,15 @@ export class App {
       if (this.toastTimer) clearTimeout(this.toastTimer);
       if (this.gameToastTimer) clearTimeout(this.gameToastTimer);
       if (this.voiceToastTimer) clearTimeout(this.voiceToastTimer);
+    });
+
+    effect(() => {
+      const mode = this.appMode();
+      try {
+        localStorage.setItem('tapestry_last_app_mode', mode);
+      } catch {
+        // Ignore storage quota errors
+      }
     });
 
     effect(() => {
@@ -588,6 +600,40 @@ export class App {
         }
       }
     });
+  }
+
+  setStartupMode(pref: 'tapestry' | 'last' | 'amigurumi'): void {
+    this.startupMode.set(pref);
+    try {
+      localStorage.setItem('tapestry_startup_mode', pref);
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
+
+  private loadStartupMode(): 'tapestry' | 'last' | 'amigurumi' {
+    try {
+      const raw = localStorage.getItem('tapestry_startup_mode');
+      if (raw === 'tapestry' || raw === 'last' || raw === 'amigurumi') return raw;
+    } catch {
+      // Ignore storage errors
+    }
+    return 'tapestry';
+  }
+
+  private resolveInitialAppMode(): 'tapestry' | 'amigurumi' {
+    const pref = this.loadStartupMode();
+    if (pref === 'amigurumi') return 'amigurumi';
+    if (pref === 'last') {
+      try {
+        return localStorage.getItem('tapestry_last_app_mode') === 'amigurumi'
+          ? 'amigurumi'
+          : 'tapestry';
+      } catch {
+        return 'tapestry';
+      }
+    }
+    return 'tapestry';
   }
 
   onTopbarImport(): void {
