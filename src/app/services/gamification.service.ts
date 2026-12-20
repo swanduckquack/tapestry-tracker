@@ -1,4 +1,4 @@
-import { computed, inject, Injectable, signal } from '@angular/core';
+import { computed, DestroyRef, effect, inject, Injectable, signal } from '@angular/core';
 import {
   CraftLevelInfo,
   DailyGamificationStats,
@@ -14,13 +14,17 @@ import { SectionEngineService } from './section-engine.service';
 import { SessionStoreService, toLocalDateString } from './session-store.service';
 import { SessionSummaryService } from './session-summary.service';
 import { SoundFeedbackService } from './sound-feedback.service';
+import { SupabaseService } from './supabase.service';
 
-const GAMIFICATION_STORAGE_KEY = 'tapestry_gamification_v1';
+const LEGACY_GAMIFICATION_STORAGE_KEY = 'tapestry_gamification_v1';
+const GAMIFICATION_STORAGE_PREFIX = 'tapestry_gamification_v1_';
+const CLOUD_METADATA_KEY = 'tapestry_gamification';
 
 interface PersistedGamificationState {
   config: GamificationConfig;
   totalXp: number;
   daily: DailyGamificationStats;
+  updatedAt?: string;
 }
 
 const RANK_TITLES: Array<{ minLevel: number; title: string }> = [
@@ -75,6 +79,8 @@ export class GamificationService {
   private readonly sessionStore = inject(SessionStoreService);
   private readonly summarySvc = inject(SessionSummaryService);
   private readonly feedback = inject(SoundFeedbackService);
+  private readonly supabase = inject(SupabaseService);
+  private readonly destroyRef = inject(DestroyRef);
 
   readonly config = signal<GamificationConfig>({
     enabled: true,
@@ -98,6 +104,10 @@ export class GamificationService {
   private rowCacheKey = '';
   private rowCacheMap = new Map<number, RowDifficultyInfo>();
   private avgSwitchesPerRowCache = 4;
+  private activeScopeKey = '';
+  private cloudSyncTimer: ReturnType<typeof setTimeout> | null = null;
+  private cloudDirty = false;
+  private lastSyncedSignature = '';
 
   // Undo log for XP awards so Undo reverses points cleanly
   private undoXpStack: Array<{
@@ -110,17 +120,71 @@ export class GamificationService {
   }> = [];
 
   constructor() {
-    this.loadFromLocal();
+    this.loadScope('guest', null);
+
+    // Scope XP & settings per signed-in account and merge with Supabase user_metadata
+    effect(() => {
+      if (!this.supabase.authReady()) return;
+      const user = this.supabase.user();
+      const expired = this.supabase.sessionExpired();
+      const scopeKey = user
+        ? `user_${user.id}`
+        : expired
+          ? `user_${expired.userId}`
+          : 'guest';
+
+      const remoteRaw = user?.user_metadata?.[CLOUD_METADATA_KEY] as
+        | Partial<PersistedGamificationState>
+        | undefined;
+
+      if (scopeKey !== this.activeScopeKey) {
+        this.flushCloudSync();
+        this.loadScope(scopeKey, remoteRaw ?? null);
+      } else if (user && remoteRaw) {
+        // Reconcile if another device updated user_metadata (e.g. token refresh on tab focus)
+        this.mergeRemoteState(remoteRaw);
+      }
+    });
+
+    // Automatic XP recovery from synced tapestry_sessions (restores XP on new devices even before
+    // user_metadata has been written for existing accounts)
+    effect(() => {
+      const sessions = this.sessionStore.sessions();
+      const active = this.sessionStore.activeSession();
+      if (!this.supabase.authReady()) return;
+
+      let sessionXp = active?.xpEarned ?? 0;
+      for (const s of sessions) {
+        sessionXp += s.xpEarned ?? 0;
+      }
+      if (sessionXp > this.totalXp()) {
+        this.totalXp.set(Math.floor(sessionXp));
+        this.persistState();
+      }
+    });
+
+    if (typeof document !== 'undefined') {
+      const onVis = () => {
+        if (document.visibilityState === 'hidden') {
+          this.flushCloudSync();
+        }
+      };
+      document.addEventListener('visibilitychange', onVis);
+      this.destroyRef.onDestroy(() => {
+        document.removeEventListener('visibilitychange', onVis);
+        this.flushCloudSync();
+      });
+    }
   }
 
   setEnabled(enabled: boolean): void {
     this.config.update((c) => ({ ...c, enabled }));
-    this.saveToLocal();
+    this.persistState();
   }
 
   setSoundEnabled(soundEnabled: boolean): void {
     this.config.update((c) => ({ ...c, soundEnabled }));
-    this.saveToLocal();
+    this.persistState();
     if (soundEnabled) {
       this.feedback.playTone(520, 0.06);
     }
@@ -129,7 +193,7 @@ export class GamificationService {
   setDailyGoal(type: DailyGoalType, target: number): void {
     const clean = Math.max(0, Math.min(10000, Math.round(Number.isFinite(target) ? target : 0)));
     this.config.update((c) => ({ ...c, dailyGoalType: type, dailyGoalTarget: clean }));
-    this.saveToLocal();
+    this.persistState();
   }
 
   resetSessionMomentum(): void {
@@ -457,7 +521,7 @@ export class GamificationService {
       this.config().soundEnabled,
       newLevel.level > prevLevel || bonusAwarded > 0,
     );
-    this.saveToLocal();
+    this.persistState();
     return award;
   }
 
@@ -476,7 +540,7 @@ export class GamificationService {
     }));
     this.confettiChain.set(entry.prevConfettiChain);
     this.sessionRowCombo.set(entry.prevRowCombo);
-    this.saveToLocal();
+    this.persistState();
     return entry.xp;
   }
 
@@ -576,7 +640,7 @@ export class GamificationService {
       this.dailyStats.set(this.emptyDaily(today));
       this.sessionRowCombo.set(0);
       this.confettiChain.set(0);
-      this.saveToLocal();
+      this.persistState();
     }
   }
 
@@ -592,51 +656,200 @@ export class GamificationService {
     };
   }
 
-  private loadFromLocal(): void {
+  private storageKeyFor(scopeKey: string): string {
+    return `${GAMIFICATION_STORAGE_PREFIX}${scopeKey}`;
+  }
+
+  private readLocalState(scopeKey: string): Partial<PersistedGamificationState> | null {
     try {
-      const raw = localStorage.getItem(GAMIFICATION_STORAGE_KEY);
-      if (!raw) return;
-      const parsed = JSON.parse(raw) as Partial<PersistedGamificationState>;
-      if (parsed.config) {
-        this.config.set({
-          enabled: parsed.config.enabled ?? true,
-          soundEnabled: parsed.config.soundEnabled ?? false,
-          dailyGoalType: parsed.config.dailyGoalType ?? 'stitches',
-          dailyGoalTarget: Number(parsed.config.dailyGoalTarget) || 0,
-        });
+      const scopedKey = this.storageKeyFor(scopeKey);
+      let raw = localStorage.getItem(scopedKey);
+      if (!raw) {
+        // One-time migration from legacy unscoped key so existing users never lose local XP
+        const legacyRaw = localStorage.getItem(LEGACY_GAMIFICATION_STORAGE_KEY);
+        if (legacyRaw) {
+          raw = legacyRaw;
+          localStorage.setItem(scopedKey, legacyRaw);
+          if (scopeKey.startsWith('user_')) {
+            // Remove legacy key once claimed by a signed-in account so other accounts on this browser don't inherit it
+            localStorage.removeItem(LEGACY_GAMIFICATION_STORAGE_KEY);
+          }
+        }
       }
-      if (typeof parsed.totalXp === 'number' && Number.isFinite(parsed.totalXp)) {
-        this.totalXp.set(Math.max(0, Math.floor(parsed.totalXp)));
-      }
-      const today = toLocalDateString();
-      if (parsed.daily && parsed.daily.date === today) {
-        this.dailyStats.set({
-          date: today,
-          stitches: Number(parsed.daily.stitches) || 0,
-          rowsCompleted: Number(parsed.daily.rowsCompleted) || 0,
-          confettiSwitches: Number(parsed.daily.confettiSwitches) || 0,
-          xpEarned: Number(parsed.daily.xpEarned) || 0,
-          goalAwarded: !!parsed.daily.goalAwarded,
-          completedQuestIds: Array.isArray(parsed.daily.completedQuestIds)
-            ? parsed.daily.completedQuestIds
-            : [],
-        });
-      }
+      if (!raw) return null;
+      return JSON.parse(raw) as Partial<PersistedGamificationState>;
     } catch {
-      // Ignore malformed storage
+      return null;
     }
+  }
+
+  private loadScope(
+    scopeKey: string,
+    remote: Partial<PersistedGamificationState> | null,
+  ): void {
+    this.activeScopeKey = scopeKey;
+    this.undoXpStack = [];
+    this.sessionRowCombo.set(0);
+    this.confettiChain.set(0);
+    this.lastSyncedSignature = '';
+
+    const local = this.readLocalState(scopeKey);
+    const today = toLocalDateString();
+
+    const baseConfig: GamificationConfig = {
+      enabled: true,
+      soundEnabled: false,
+      dailyGoalType: 'stitches',
+      dailyGoalTarget: 0,
+    };
+    const cfgSrc = remote?.config ?? local?.config;
+    if (cfgSrc) {
+      baseConfig.enabled = cfgSrc.enabled ?? true;
+      baseConfig.soundEnabled = cfgSrc.soundEnabled ?? false;
+      baseConfig.dailyGoalType = cfgSrc.dailyGoalType ?? 'stitches';
+      baseConfig.dailyGoalTarget = Number(cfgSrc.dailyGoalTarget) || 0;
+    }
+    this.config.set(baseConfig);
+
+    const localXp =
+      typeof local?.totalXp === 'number' && Number.isFinite(local.totalXp)
+        ? Math.max(0, Math.floor(local.totalXp))
+        : 0;
+    const remoteXp =
+      typeof remote?.totalXp === 'number' && Number.isFinite(remote.totalXp)
+        ? Math.max(0, Math.floor(remote.totalXp))
+        : 0;
+    const mergedXp = Math.max(localXp, remoteXp);
+    this.totalXp.set(mergedXp);
+
+    const mergedDaily = this.mergeDailyStats(
+      local?.daily?.date === today ? local.daily : null,
+      remote?.daily?.date === today ? remote.daily : null,
+      today,
+    );
+    this.dailyStats.set(mergedDaily);
+    this.saveToLocal();
+
+    // If local had higher XP or newer daily progress than cloud, push merged state back to Supabase
+    if (this.supabase.isConfigured() && (localXp > remoteXp || (!remote && mergedXp > 0))) {
+      this.scheduleCloudSync();
+    } else if (remote) {
+      this.lastSyncedSignature = this.buildPayloadSignature(this.buildPayload());
+    }
+  }
+
+  private mergeRemoteState(remote: Partial<PersistedGamificationState>): void {
+    const today = toLocalDateString();
+    const remoteXp =
+      typeof remote.totalXp === 'number' && Number.isFinite(remote.totalXp)
+        ? Math.max(0, Math.floor(remote.totalXp))
+        : 0;
+    let changed = false;
+
+    if (remoteXp > this.totalXp()) {
+      this.totalXp.set(remoteXp);
+      changed = true;
+    }
+
+    if (remote.daily?.date === today) {
+      const cur = this.dailyStats();
+      const merged = this.mergeDailyStats(cur.date === today ? cur : null, remote.daily, today);
+      if (JSON.stringify(merged) !== JSON.stringify(cur)) {
+        this.dailyStats.set(merged);
+        changed = true;
+      }
+    }
+
+    if (changed) {
+      this.saveToLocal();
+      this.lastSyncedSignature = this.buildPayloadSignature(this.buildPayload());
+    }
+  }
+
+  private mergeDailyStats(
+    a: Partial<DailyGamificationStats> | null,
+    b: Partial<DailyGamificationStats> | null,
+    today: string,
+  ): DailyGamificationStats {
+    if (!a && !b) return this.emptyDaily(today);
+    const quests = new Set<string>([
+      ...(Array.isArray(a?.completedQuestIds) ? a.completedQuestIds : []),
+      ...(Array.isArray(b?.completedQuestIds) ? b.completedQuestIds : []),
+    ]);
+    return {
+      date: today,
+      stitches: Math.max(Number(a?.stitches) || 0, Number(b?.stitches) || 0),
+      rowsCompleted: Math.max(Number(a?.rowsCompleted) || 0, Number(b?.rowsCompleted) || 0),
+      confettiSwitches: Math.max(Number(a?.confettiSwitches) || 0, Number(b?.confettiSwitches) || 0),
+      xpEarned: Math.max(Number(a?.xpEarned) || 0, Number(b?.xpEarned) || 0),
+      goalAwarded: !!(a?.goalAwarded || b?.goalAwarded),
+      completedQuestIds: Array.from(quests),
+    };
+  }
+
+  private buildPayload(): PersistedGamificationState {
+    return {
+      config: this.config(),
+      totalXp: this.totalXp(),
+      daily: this.dailyStats(),
+      updatedAt: new Date().toISOString(),
+    };
+  }
+
+  private buildPayloadSignature(p: PersistedGamificationState): string {
+    return JSON.stringify({
+      config: p.config,
+      totalXp: p.totalXp,
+      daily: p.daily,
+    });
+  }
+
+  private persistState(): void {
+    this.saveToLocal();
+    this.scheduleCloudSync();
   }
 
   private saveToLocal(): void {
     try {
-      const payload: PersistedGamificationState = {
-        config: this.config(),
-        totalXp: this.totalXp(),
-        daily: this.dailyStats(),
-      };
-      localStorage.setItem(GAMIFICATION_STORAGE_KEY, JSON.stringify(payload));
+      const scopeKey = this.activeScopeKey || 'guest';
+      localStorage.setItem(this.storageKeyFor(scopeKey), JSON.stringify(this.buildPayload()));
     } catch {
       // Ignore quota errors
     }
+  }
+
+  private scheduleCloudSync(): void {
+    if (!this.supabase.isConfigured()) return;
+    this.cloudDirty = true;
+    if (this.cloudSyncTimer) clearTimeout(this.cloudSyncTimer);
+    this.cloudSyncTimer = setTimeout(() => {
+      this.cloudSyncTimer = null;
+      this.flushCloudSync();
+    }, 1200);
+  }
+
+  private flushCloudSync(): void {
+    if (this.cloudSyncTimer) {
+      clearTimeout(this.cloudSyncTimer);
+      this.cloudSyncTimer = null;
+    }
+    if (!this.cloudDirty || !this.supabase.isConfigured()) return;
+    const client = this.supabase.getClient();
+    if (!client) return;
+
+    const payload = this.buildPayload();
+    const sig = this.buildPayloadSignature(payload);
+    if (sig === this.lastSyncedSignature) {
+      this.cloudDirty = false;
+      return;
+    }
+
+    this.cloudDirty = false;
+    this.lastSyncedSignature = sig;
+    void client.auth.updateUser({
+      data: {
+        [CLOUD_METADATA_KEY]: payload,
+      },
+    });
   }
 }

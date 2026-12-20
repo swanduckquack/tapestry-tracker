@@ -5,6 +5,8 @@ import {
   GamificationService,
   getShortRunBonus,
 } from './gamification.service';
+import { SessionStoreService } from './session-store.service';
+import { SupabaseService } from './supabase.service';
 
 function makeMixedProject(): TapestryProject {
   // 10 wide x 6 tall:
@@ -116,5 +118,54 @@ describe('GamificationService', () => {
     expect(computeLevelInfo(0).level).toBe(1);
     expect(computeLevelInfo(250).level).toBe(2);
     expect(computeLevelInfo(1000).level).toBe(3);
+  });
+
+  it('scopes XP per account, loads cloud metadata on sign-in, and recovers XP from synced sessions', () => {
+    const supabase = TestBed.inject(SupabaseService);
+    const sessions = TestBed.inject(SessionStoreService);
+    const svc = TestBed.inject(GamificationService);
+
+    // Account A signs in with 4500 XP saved in Supabase user_metadata
+    supabase.user.set({
+      id: 'acct-a',
+      user_metadata: {
+        tapestry_gamification: {
+          totalXp: 4500,
+        },
+      },
+    } as never);
+    TestBed.flushEffects();
+    expect(svc.totalXp()).toBe(4500);
+    expect(svc.levelInfo().level).toBe(computeLevelInfo(4500).level);
+
+    // Switching to Account B isolates XP cleanly (does not inherit Account A's 4500 XP)
+    supabase.user.set({
+      id: 'acct-b',
+      user_metadata: {},
+    } as never);
+    TestBed.flushEffects();
+    expect(svc.totalXp()).toBe(0);
+
+    // When Account B's synced tapestry_sessions load with 1800 XP, XP is automatically recovered
+    sessions.sessions.set([
+      {
+        id: 's1',
+        projectId: 'p1',
+        kind: 'daily',
+        date: '2026-12-20',
+        startedAt: '2026-12-20T01:00:00.000Z',
+        endedAt: '2026-12-20T02:00:00.000Z',
+        durationMs: 0,
+        ranges: [{ start: 0, end: 100 }],
+        stitchCount: 100,
+        startCompletedCount: 0,
+        endCompletedCount: 100,
+        xpEarned: 1800,
+        updatedAt: '2026-12-20T02:00:00.000Z',
+      },
+    ]);
+    TestBed.flushEffects();
+    expect(svc.totalXp()).toBe(1800);
+    expect(svc.levelInfo().level).toBe(computeLevelInfo(1800).level);
   });
 });
